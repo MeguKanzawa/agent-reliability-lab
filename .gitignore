@@ -1,0 +1,35 @@
+# Secrets: never commit real keys (this repo is public)
+.env
+.env.*
+!.env.example
+
+# Data: the raw UCI file is downloaded, not committed
+data/raw/*
+!data/raw/.gitkeep
+data/processed/
+
+# Experiment runs: only results/final/ is committed
+results/scratch/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+
+# Streamlit local secrets
+.streamlit/secrets.toml
