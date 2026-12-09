@@ -1,0 +1,12 @@
+step,rows,dropped
+raw,541909,0
+normalize text,541909,0
+normalize CustomerID,541909,0
+drop exact duplicates,536641,5268
+drop cancellations,527390,9251
+drop Quantity <= 0,526054,1336
+drop UnitPrice <= 0,524878,1176
+drop non-product codes,522537,2341
+drop unparseable dates,522537,0
+add Revenue and Month,522537,0
+enforce schema,522537,0
