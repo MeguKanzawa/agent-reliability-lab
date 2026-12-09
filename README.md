@@ -29,7 +29,28 @@ uv sync
 cp .env.example .env   # then add your API keys
 ```
 
-Download the Online Retail file from the UCI link above and place it in `data/raw/`.
+### Get the data
+
+The raw file is not in the repo. These two commands download it and build the clean data:
+
+```bash
+uv run python scripts/download_data.py   # saves data/raw/Online Retail.xlsx and checks its SHA-256
+uv run python scripts/clean_data.py      # prints rows kept per cleaning step: 541,909 in, 522,537 out
+```
+
+`download_data.py` does nothing if the file is already there and its hash matches. The cleaned data is not saved to disk: code that needs it calls `clean(load_raw())`, which takes about 15 seconds. `clean_data.py` writes the row-count table to `results/final/cleaning_report.csv`.
+
+### After pulling new changes
+
+```bash
+git checkout main && git pull
+uv sync                                  # installs any new dependencies from uv.lock
+uv run python scripts/download_data.py   # no-op if your copy is already verified
+uv run python scripts/clean_data.py      # should still print 522,537 clean rows
+uv run pytest -q                         # all tests should pass
+```
+
+If `clean_data.py` prints a different row count, the cleaning rules changed. Check the merged pull request before building on it.
 
 ## Run
 
