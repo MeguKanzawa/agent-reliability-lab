@@ -4,7 +4,7 @@
 
 A Python app that tests whether LLM agents keep using tools correctly when a tool's interface changes, and whether a structured error plus one retry restores reliability, at what cost. CS5130 Fall 2026 final project.
 
-**Team:** Pınar Aksoy · TEAMMATE NAME
+**Team:** Pınar Aksoy · Megu Kanzawa
 
 ## What it does
 
