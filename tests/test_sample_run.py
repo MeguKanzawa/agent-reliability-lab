@@ -33,14 +33,17 @@ def test_every_failure_label_and_stop_reason_appears():
 
 
 def test_scores_agree_with_how_each_trial_stopped():
+    successes = 0
     for row in FRAME.itertuples():
         if row.failure_label == "INFRA":
             assert row.stop_reason == "infra_error" and row.attempt == 3
             assert pd.isna(row.success)  # INFRA trials are excluded, not failed
         if row.failure_label == "INVALID_ARGS":
             assert row.stop_reason == "invalid_call"
-        if row.success is True:
+        if not pd.isna(row.success) and row.success:  # numpy bools: compare by value
             assert row.stop_reason == "answered"
+            successes += 1
+    assert successes == 16
 
 
 def test_some_trials_recover_after_one_retry():
