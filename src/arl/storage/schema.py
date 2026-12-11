@@ -63,6 +63,7 @@ class TraceRecord(_Record):
     model: str  # config name, e.g. "qwen3.5-4b"
     condition: Condition
     task_id: str
+    template: str  # the task's template, so results can be grouped without the tasks file
     repeat: int = Field(ge=0)
     interface_version: str  # the tool version enforced: "v1" or "v2"
     shown_version: str  # the tool version shown to the model
