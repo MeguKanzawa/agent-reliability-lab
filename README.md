@@ -74,6 +74,8 @@ uv run streamlit run app.py   # dashboard
 uv run pytest -q              # tests
 ```
 
+The dashboard reads saved runs only, so it needs no API key. It opens `results/final`, or the scripted sample run in `tests/fixtures/sample_run` (marked as not results) until a real run exists. Only "Run one task LIVE" calls a model.
+
 ## Project layout
 
 ```text
