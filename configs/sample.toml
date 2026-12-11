@@ -1,0 +1,13 @@
+# Integration check: the 5 sample tasks, with tool results replayed from the recorded file,
+# so it runs end to end before arl/data/queries.py is written.
+# 5 tasks x 2 models x 3 conditions = 30 trials.
+name = "sample"
+seed = 7
+tasks_file = "tests/fixtures/tasks_sample.jsonl"
+n_tasks = 5
+repeats = 1
+models = ["qwen3.5-4b", "gpt-6-luna"]
+conditions = ["baseline", "stress", "recovery"]
+max_steps = 6
+output_dir = "results/scratch/sample"
+recorded_tools = "tests/fixtures/tool_results_sample.json"
