@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 from abc import ABC, abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -114,7 +115,7 @@ class ModelAdapter(ABC):
         self.usd_per_mtok = usd_per_mtok
 
     @abstractmethod
-    def complete(self, messages: list[Message], tools: list[ToolSpec]) -> ModelTurn:
+    def complete(self, messages: list[Message], tools: Sequence[ToolSpec]) -> ModelTurn:
         """Send the conversation and the tool list to the model and return its reply."""
 
     def cost(self, turn: ModelTurn) -> float | None:
