@@ -24,10 +24,11 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from importlib.metadata import version
 
-from arl.agents.registry import Handler, ToolRegistry
+from arl.agents.registry import Handler, ToolRegistry, query_handlers, recorded_handlers
 from arl.agents.runner import AgentRunner
 from arl.agents.trace import Trace
-from arl.data.loader import PROJECT_ROOT
+from arl.data.loader import PROJECT_ROOT, load_raw
+from arl.data.processor import clean
 from arl.data.tasks import Task
 from arl.experiments.config import RunConfig
 from arl.experiments.perturb import PerturbationEngine, TrialSetup
@@ -65,6 +66,15 @@ class RunSummary:
 
 def make_trial_id(run: str, model: str, task_id: str, condition: Condition, repeat: int) -> str:
     return f"{run}:{model}:{task_id}:{condition.value}:r{repeat}"
+
+
+def handlers_for(config: RunConfig) -> dict[str, Handler]:
+    """The tool handlers for a run: the recorded results if the config names a file, else
+    Person A's query functions on the cleaned data (cleaning the raw file takes ~30 s)."""
+    if config.recorded_tools is not None:
+        return recorded_handlers(config.recorded_tools)
+    df, _ = clean(load_raw(config.data_file))
+    return query_handlers(df)
 
 
 def git_version() -> str:
@@ -146,6 +156,8 @@ class ExperimentController:
     def run(self, models: Sequence[str] | None = None, limit: int | None = None) -> RunSummary:
         """Run every planned trial not saved yet (at most `limit` of them) and save each one."""
         models = self._check_models(models)
+        if missing := [m for m in models if m not in self.adapters]:
+            raise ValueError(f"No adapter for models {missing}")
         specs = self.plan(models)
         done = {model: self.repository.completed_ids(model) for model in models}
         todo = [spec for spec in specs if spec.trial_id not in done[spec.model]]
@@ -231,9 +243,19 @@ class ExperimentController:
         models = list(models or self.config.models)
         if unknown := [m for m in models if m not in self.config.models]:
             raise ValueError(f"Models {unknown} are not in config {self.config.name!r}")
-        if missing := [m for m in models if m not in self.adapters]:
-            raise ValueError(f"No adapter for models {missing}")
         return models
+
+    def progress(self, models: Sequence[str] | None = None) -> dict[str, dict[str, int]]:
+        """Per model: planned trials per condition, how many are saved, and how many are left."""
+        models = self._check_models(models)
+        specs = self.plan(models)
+        table: dict[str, dict[str, int]] = {}
+        for model in models:
+            mine = [s for s in specs if s.model == model]
+            saved = self.repository.completed_ids(model) & {s.trial_id for s in mine}
+            row = {c.value: sum(s.condition is c for s in mine) for c in self.config.conditions}
+            table[model] = {**row, "saved": len(saved), "left": len(mine) - len(saved)}
+        return table
 
     def _start_session(self, model: str, trials: int) -> None:
         """Record who ran what, when, and with which code, in <model>.meta.json."""

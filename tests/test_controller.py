@@ -121,10 +121,20 @@ def test_plan_rejects_unknown_models(tmp_path):
         make_controller(tmp_path).plan(["gpt-9"])
 
 
-def test_every_model_needs_an_adapter(tmp_path):
+def test_running_a_model_needs_its_adapter(tmp_path):
     controller = make_controller(tmp_path, adapters={"m1": AlwaysAnswers()})
+    assert len(controller.plan()) == 30  # planning needs no adapter
     with pytest.raises(ValueError, match="No adapter"):
-        controller.plan()
+        controller.run()
+
+
+def test_progress_counts_saved_and_left(tmp_path):
+    controller = make_controller(tmp_path)
+    controller.run(["m1"], limit=4)
+    assert controller.progress() == {
+        "m1": {"baseline": 5, "stress": 5, "recovery": 5, "saved": 4, "left": 11},
+        "m2": {"baseline": 5, "stress": 5, "recovery": 5, "saved": 0, "left": 15},
+    }
 
 
 def test_too_few_tasks_is_an_error(tmp_path):
@@ -290,3 +300,21 @@ def test_git_version_without_git(monkeypatch):
 
 def test_git_version_in_this_repo():
     assert git_version() != ""
+
+
+# --- handlers_for -------------------------------------------------------------------------
+
+
+def test_handlers_for_replays_recorded_tools(tmp_path):
+    config = make_config(tmp_path, recorded_tools=FIXTURES / "tool_results_sample.json")
+    handlers = controller_module.handlers_for(config)
+    assert handlers["get_invoice"](invoice_no="559790")["total_revenue"] == 326.4
+
+
+def test_handlers_for_cleans_the_data_file(tmp_path, monkeypatch):
+    from arl.data import queries
+
+    monkeypatch.setattr(queries, "get_invoice", lambda df, invoice_no: {"rows": len(df)})
+    config = make_config(tmp_path, data_file=FIXTURES / "retail_sample.csv")
+    handlers = controller_module.handlers_for(config)
+    assert handlers["get_invoice"](invoice_no="559790") == {"rows": 214}  # the cleaned fixture
