@@ -6,6 +6,7 @@ runs, `scripts/smoke_test.py --record <file>` saves live replies to replace or e
 
 from __future__ import annotations
 
+import importlib.util
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -16,6 +17,7 @@ import pytest
 from openai.types.chat import ChatCompletion
 
 from arl.agents.tools import tool_specs
+from arl.data.loader import PROJECT_ROOT
 from arl.models.base import InfraError
 from arl.models.qwen_adapter import QwenAdapter
 
@@ -224,3 +226,48 @@ def test_the_model_catalog_builds_this_adapter():
     )
     assert adapter.enable_thinking is False
     assert adapter.client.timeout == 120
+
+
+# --- scripts/smoke_test.py ----------------------------------------------------------------
+
+
+def load_smoke_test(monkeypatch, reply):
+    spec = importlib.util.spec_from_file_location(
+        "smoke_test", PROJECT_ROOT / "scripts" / "smoke_test.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    adapter, client = adapter_for(reply)
+    monkeypatch.setattr(module, "build_adapter", lambda name, settings: adapter)
+    monkeypatch.setattr(module, "load_dotenv", lambda: None)
+    return module, client
+
+
+def test_smoke_test_prints_the_call_and_records_the_reply(monkeypatch, tmp_path, capsys):
+    smoke, client = load_smoke_test(monkeypatch, recorded("tool_call.json"))
+    saved = tmp_path / "live_tool_call.json"
+    assert smoke.main(["--model", "qwen3.5-4b", "--record", str(saved)]) == 0
+    assert 'tool call: get_invoice({"invoice_number": "559790"})' in capsys.readouterr().out
+    shown = {t["function"]["name"]: t for t in client.requests[0]["tools"]}
+    assert "invoice_number" in shown["get_invoice"]["function"]["parameters"]["properties"]
+    assert ChatCompletion.model_validate(json.loads(saved.read_text())) == recorded(
+        "tool_call.json"
+    )
+
+
+def test_smoke_test_fails_when_no_tool_call_comes_back(monkeypatch, capsys):
+    smoke, _ = load_smoke_test(monkeypatch, recorded("final_answer.json"))
+    assert smoke.main(["--model", "qwen3.5-4b"]) == 2
+    assert "tool-call parser" in capsys.readouterr().out
+
+
+def test_smoke_test_explains_an_unreachable_server(monkeypatch, capsys):
+    smoke, _ = load_smoke_test(monkeypatch, openai.APIConnectionError(request=REQUEST))
+    assert smoke.main(["--model", "qwen3.5-4b"]) == 1
+    assert "Could not reach qwen3.5-4b" in capsys.readouterr().out
+
+
+def test_smoke_test_rejects_a_model_not_in_the_catalog(monkeypatch, capsys):
+    smoke, _ = load_smoke_test(monkeypatch, recorded("tool_call.json"))
+    assert smoke.main(["--model", "llama-9"]) == 1
+    assert "is not in" in capsys.readouterr().out
