@@ -194,6 +194,17 @@ def test_a_repeated_trial_keeps_the_later_line(tmp_path, caplog):
     assert "appears twice" in caplog.text
 
 
+def test_a_trial_saved_as_infra_is_not_completed(tmp_path, caplog):
+    repo = ResultsRepository(tmp_path)
+    repo.append(record_for(1, stop_reason="infra_error", infra_error="503", tool_calls=[]))
+    assert repo.completed_ids("qwen3.5-4b") == set()
+    repo.append(record_for(1))  # the resumed run's try replaces it, without a warning
+    assert repo.completed_ids("qwen3.5-4b") == {record_for(1).trial_id}
+    [record] = repo.load_traces()
+    assert record.stop_reason is StopReason.INVALID_CALL
+    assert "appears twice" not in caplog.text
+
+
 def test_blank_lines_are_ignored(tmp_path):
     repo = ResultsRepository(tmp_path)
     repo.traces_path("qwen3.5-4b").write_text("\n" + record_for(1).to_json_line() + "\n\n")

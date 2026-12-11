@@ -22,7 +22,7 @@ from typing import Any
 import pandas as pd
 from pydantic import ValidationError
 
-from arl.storage.schema import SCORES_FILENAME, ScoreRecord, TraceRecord
+from arl.storage.schema import SCORES_FILENAME, ScoreRecord, StopReason, TraceRecord
 
 logger = logging.getLogger(__name__)
 
@@ -86,12 +86,13 @@ class ResultsRepository:
 
     def load_traces(self, model: str | None = None) -> list[TraceRecord]:
         """Load the traces of one model, or of every model. If a trial_id appears twice, the
-        later line wins."""
+        later line wins: that is how a re-run INFRA trial replaces its first try."""
         paths = [self.traces_path(model)] if model else self.trace_files()
         by_id: dict[str, TraceRecord] = {}
         for path in paths:
             for record in _read_traces(path):
-                if record.trial_id in by_id:
+                earlier = by_id.get(record.trial_id)
+                if earlier is not None and earlier.stop_reason is not StopReason.INFRA_ERROR:
                     logger.warning(
                         "%s: trial %s appears twice; keeping the later one",
                         path.name,
@@ -101,8 +102,16 @@ class ResultsRepository:
         return list(by_id.values())
 
     def completed_ids(self, model: str) -> set[str]:
-        """Trial ids already saved for `model`: the ones a resumed run skips."""
-        return {record.trial_id for record in self.load_traces(model)}
+        """Trial ids saved for `model` with an outcome: the ones a resumed run skips.
+
+        A trial saved as INFRA has no outcome (the model server failed, not the model), so a
+        resumed run runs it again and the new line replaces the old one.
+        """
+        return {
+            record.trial_id
+            for record in self.load_traces(model)
+            if record.stop_reason is not StopReason.INFRA_ERROR
+        }
 
     # --- scores ---------------------------------------------------------------------------
 

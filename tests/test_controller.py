@@ -128,12 +128,12 @@ def test_running_a_model_needs_its_adapter(tmp_path):
         controller.run()
 
 
-def test_progress_counts_saved_and_left(tmp_path):
+def test_progress_counts_done_and_left(tmp_path):
     controller = make_controller(tmp_path)
     controller.run(["m1"], limit=4)
     assert controller.progress() == {
-        "m1": {"baseline": 5, "stress": 5, "recovery": 5, "saved": 4, "left": 11},
-        "m2": {"baseline": 5, "stress": 5, "recovery": 5, "saved": 0, "left": 15},
+        "m1": {"baseline": 5, "stress": 5, "recovery": 5, "done": 4, "left": 11},
+        "m2": {"baseline": 5, "stress": 5, "recovery": 5, "done": 0, "left": 15},
     }
 
 
@@ -224,6 +224,38 @@ def test_infra_trials_give_up_after_the_retries(tmp_path):
     assert record.infra_error == "503 Service Unavailable"
 
 
+def test_a_resumed_run_runs_infra_trials_again(tmp_path, caplog):
+    down = make_controller(tmp_path, adapters={"m1": FailsFirst(99), "m2": AlwaysAnswers()})
+    down.run(["m1"], limit=2)
+    assert down.progress(["m1"])["m1"] == {
+        "baseline": 5,
+        "stress": 5,
+        "recovery": 5,
+        "done": 0,
+        "left": 15,
+    }
+
+    summary = make_controller(tmp_path).run(["m1"])
+    assert (summary.already_done, summary.ran, summary.infra) == (0, 15, 0)
+    records = down.repository.load_traces("m1")
+    assert len(records) == 15
+    assert {r.stop_reason for r in records} == {StopReason.ANSWERED}
+    assert "appears twice" not in caplog.text
+
+
+def test_the_run_stops_when_trials_keep_failing_on_the_server(tmp_path):
+    controller = make_controller(tmp_path, adapters={"m1": FailsFirst(99), "m2": AlwaysAnswers()})
+    summary = controller.run(["m1"])
+    assert summary == RunSummary(planned=15, already_done=0, ran=3, infra=3, stopped_early=True)
+    assert len(controller.repository.load_traces("m1")) == 3
+
+
+def test_one_infra_trial_between_good_ones_does_not_stop_the_run(tmp_path):
+    controller = make_controller(tmp_path, adapters={"m1": FailsFirst(3), "m2": AlwaysAnswers()})
+    summary = controller.run(["m1"])
+    assert (summary.ran, summary.infra, summary.stopped_early) == (15, 1, False)
+
+
 def test_no_infra_retries_means_one_attempt(tmp_path):
     controller = make_controller(tmp_path, infra_retries=0)
     record = controller.run_trial(controller.plan(["m1"])[0], adapter=FailsFirst(1))
@@ -272,7 +304,10 @@ def test_each_session_is_recorded_in_the_meta_file(tmp_path):
 
 def test_run_summary_reads_well():
     text = str(RunSummary(planned=30, already_done=7, ran=20, infra=1))
-    assert text == "20 trials run, 7 already saved, 3 left; 1 ended as INFRA"
+    assert text == "20 trials run, 7 already done, 4 left; 1 ended as INFRA"
+    stopped = str(RunSummary(planned=30, already_done=0, ran=3, infra=3, stopped_early=True))
+    assert stopped.startswith("3 trials run, 0 already done, 30 left; 3 ended as INFRA. Stopped")
+    assert "run the same command again" in stopped
 
 
 # --- git_version --------------------------------------------------------------------------

@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from arl.data.loader import PROJECT_ROOT
-from arl.models.base import ModelAdapter, ModelTurn
+from arl.models.base import InfraError, ModelAdapter, ModelTurn
 from arl.storage.repository import ResultsRepository
 
 SCRIPT = PROJECT_ROOT / "scripts" / "run_experiment.py"
@@ -25,6 +25,11 @@ def load_script():
 class Answers(ModelAdapter):
     def complete(self, messages, tools):
         return ModelTurn("ANSWER: 0", [], 10, 2, 0.0)
+
+
+class Down(ModelAdapter):
+    def complete(self, messages, tools):
+        raise InfraError("Connection refused")
 
 
 @pytest.fixture
@@ -57,6 +62,16 @@ def test_limit_then_resume(script, tmp_path):
     assert len(ResultsRepository(tmp_path).load_traces()) == 4
     script.main(args)
     assert len(ResultsRepository(tmp_path).load_traces()) == 15
+
+
+def test_a_server_outage_stops_the_run_with_exit_code_1(script, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(script, "build_adapter", lambda name, settings: Down(name, "id"))
+    config = tmp_path / "run.toml"
+    config.write_text("infra_retries = 0\n" + Path(SAMPLE).read_text())
+    out_dir = tmp_path / "out"
+    assert script.main([str(config), "--model", "qwen3.5-4b", "--output-dir", str(out_dir)]) == 1
+    assert "Stopped early" in capsys.readouterr().out
+    assert len(ResultsRepository(out_dir).load_traces()) == 3
 
 
 def test_missing_tasks_file_is_explained(script, tmp_path, capsys):
