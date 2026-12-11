@@ -22,6 +22,7 @@ from arl.models.base import ModelAdapter
 from arl.storage.schema import Condition
 
 MODELS_FILE = PROJECT_ROOT / "configs" / "models.toml"
+PATH_FIELDS = ("tasks_file", "output_dir", "data_file", "recorded_tools")
 
 
 class RunConfig(BaseModel):
@@ -50,10 +51,20 @@ class RunConfig(BaseModel):
             raise ValueError("lists a value twice")
         return values
 
-    @field_validator("tasks_file", "output_dir", "data_file", "recorded_tools")
+    @field_validator(*PATH_FIELDS)
     @classmethod
     def _from_project_root(cls, path: Path | None) -> Path | None:
         return path if path is None or path.is_absolute() else PROJECT_ROOT / path
+
+    def portable_dump(self) -> dict[str, Any]:
+        """The config as JSON data, with paths inside the project relative to its root, so
+        saved run metadata names no local folder and still loads on another clone."""
+        data = self.model_dump(mode="json")
+        for field in PATH_FIELDS:
+            path = getattr(self, field)
+            if path is not None and path.is_relative_to(PROJECT_ROOT):
+                data[field] = path.relative_to(PROJECT_ROOT).as_posix()
+        return data
 
 
 def load_config(path: str | Path) -> RunConfig:
