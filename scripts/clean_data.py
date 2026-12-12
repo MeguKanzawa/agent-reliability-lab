@@ -2,8 +2,9 @@
 
     uv run python scripts/clean_data.py
 
-Prints one line per cleaning step and writes results/final/cleaning_report.csv, which the
-technical report and the app's Data tab use. Run download_data.py first.
+Prints one line per cleaning step and writes results/final/cleaning_report.csv (the report's
+before/after table) and results/final/revenue_by_month.csv (the app's Data tab, so it needs no
+raw data). Run download_data.py first.
 """
 
 from __future__ import annotations
@@ -11,10 +12,12 @@ from __future__ import annotations
 import logging
 import sys
 
+from arl.dashboard.charts import revenue_by_month
 from arl.data.loader import PROJECT_ROOT, RAW_PATH, load_raw
 from arl.data.processor import clean
 
 REPORT_PATH = PROJECT_ROOT / "results" / "final" / "cleaning_report.csv"
+REVENUE_PATH = PROJECT_ROOT / "results" / "final" / "revenue_by_month.csv"
 
 
 def main() -> int:
@@ -23,6 +26,7 @@ def main() -> int:
 
     REPORT_PATH.parent.mkdir(parents=True, exist_ok=True)
     report.to_csv(REPORT_PATH, index=False)
+    revenue_by_month(df).to_csv(REVENUE_PATH, index=False)
 
     print()
     print(report.to_string(index=False))
@@ -33,7 +37,8 @@ def main() -> int:
     )
     print(f"{int(df['CustomerID'].isna().sum()):,} rows have no CustomerID (kept)")
     print(f"Months: {df['Month'].min()} to {df['Month'].max()}")
-    print(f"Saved {REPORT_PATH.relative_to(PROJECT_ROOT)}")
+    for path in (REPORT_PATH, REVENUE_PATH):
+        print(f"Saved {path.relative_to(PROJECT_ROOT)}")
     return 0
 
 
