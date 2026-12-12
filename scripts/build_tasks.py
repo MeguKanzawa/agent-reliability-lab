@@ -3,9 +3,13 @@
     uv run python scripts/build_tasks.py
 
 Seeds, task counts and output paths come from configs/pilot.toml and configs/full.toml. Before
-writing anything it checks that the reference solver agrees with every task and that the two
-sets share no invoice, product, customer or top-products month; it writes nothing if either
-check fails. Re-running gives identical files.
+writing anything it checks three things, and writes nothing if any fails:
+
+- the reference solver's answer equals every task's reference;
+- every grader accepts the solver's answer, written as the model is asked to write it;
+- the two sets share no invoice, product, customer or top-products month.
+
+Re-running gives identical files.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ from arl.data.loader import PROJECT_ROOT, RAW_PATH, load_raw
 from arl.data.processor import clean
 from arl.data.task_builder import build_tasks, shared_values, split_pools, to_jsonl
 from arl.data.tasks import TEMPLATES
+from arl.evaluation.graders import answer_line, grade
 
 CONFIGS = {"pilot": "configs/pilot.toml", "final": "configs/full.toml"}
 
@@ -40,13 +45,18 @@ def main() -> int:
         print(f"{name}: {len(tasks)} tasks, seed {config['seed']}")
 
     problems = [p for tasks in task_sets.values() for p in reference.check(tasks, df)]
+    if not problems:  # grading the solver's answers only makes sense once the solver agrees
+        for task in (t for tasks in task_sets.values() for t in tasks):
+            result = grade(task, answer_line(reference.solve(task, df)))
+            if not result.correct:
+                problems.append(f"{task.task_id}: grader rejects the solver: {result.reason}")
     shared = {pool: values for pool, values in shared_values(*task_sets.values()).items() if values}
     if shared:
         problems.append(f"pilot and final share values: {shared}")
     if problems:
         print("Not writing any file:", *problems, sep="\n  ")
         return 1
-    print("Reference solver agrees with every task; the two sets share no values.")
+    print("Solver agrees with every task, graders accept it, and the sets share no values.")
 
     for name, tasks in task_sets.items():
         paths[name].parent.mkdir(parents=True, exist_ok=True)
