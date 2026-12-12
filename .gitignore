@@ -33,3 +33,5 @@ htmlcov/
 
 # Streamlit local secrets
 .streamlit/secrets.toml
+GUIDE.md
+SPLIT_GUIDE.md
