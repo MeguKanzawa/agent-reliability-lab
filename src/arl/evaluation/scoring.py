@@ -1,0 +1,95 @@
+"""Score a whole run: read its traces, score each trial, write scores.jsonl beside them.
+
+A run folder holds one trace file per model (results/<run>/<model>.jsonl, written by the
+controller) and, after scoring, scores.jsonl. Scoring never changes a trace, so it can be
+re-run after a grader fix without calling any model.
+
+When the controller re-runs a trial after an infra error, the trial has several trace lines;
+only the latest attempt counts.
+"""
+
+from __future__ import annotations
+
+import logging
+import tomllib
+from collections import Counter
+from collections.abc import Iterable
+from pathlib import Path
+
+from arl.data.tasks import Task, load_tasks
+from arl.evaluation.classifier import score_trial
+from arl.storage.schema import SCORES_FILENAME, ScoreRecord, TraceRecord
+
+logger = logging.getLogger(__name__)
+
+
+def trace_files(run_dir: Path) -> list[Path]:
+    """The trace files in a run folder: every .jsonl except scores.jsonl."""
+    files = sorted(p for p in run_dir.glob("*.jsonl") if p.name != SCORES_FILENAME)
+    if not files:
+        raise FileNotFoundError(f"No trace files in {run_dir}")
+    return files
+
+
+def read_traces(paths: Iterable[Path]) -> list[TraceRecord]:
+    """Every trace line in `paths`. Raises ValueError naming the file and line of a bad one."""
+    traces = []
+    for path in paths:
+        for number, line in enumerate(path.read_text().splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
+                traces.append(TraceRecord.from_json_line(line))
+            except ValueError as err:
+                raise ValueError(f"{path}, line {number}: {err}") from err
+    return traces
+
+
+def latest_attempts(traces: Iterable[TraceRecord]) -> list[TraceRecord]:
+    """One trace per trial: the one with the highest attempt number, sorted by trial_id."""
+    latest: dict[str, TraceRecord] = {}
+    for trace in traces:
+        kept = latest.get(trace.trial_id)
+        if kept is not None and kept.attempt == trace.attempt:
+            raise ValueError(f"{trace.trial_id}: attempt {trace.attempt} appears twice")
+        if kept is None or trace.attempt > kept.attempt:
+            latest[trace.trial_id] = trace
+    return [latest[trial_id] for trial_id in sorted(latest)]
+
+
+def tasks_for_run(run_name: str, configs_dir: Path) -> list[Task]:
+    """The tasks of the config whose `name` is `run_name` (e.g. "pilot" -> tasks_pilot.jsonl)."""
+    for path in sorted(configs_dir.glob("*.toml")):
+        config = tomllib.loads(path.read_text())
+        if config.get("name") == run_name:
+            return load_tasks(configs_dir.parent / config["tasks_file"])
+    raise LookupError(f"No config in {configs_dir} has name = {run_name!r}")
+
+
+def score_traces(traces: Iterable[TraceRecord], tasks: Iterable[Task]) -> list[ScoreRecord]:
+    """Score the latest attempt of every trial. Raises LookupError for an unknown task_id."""
+    by_id = {task.task_id: task for task in tasks}
+    scores = []
+    for trace in latest_attempts(traces):
+        if trace.task_id not in by_id:
+            raise LookupError(f"{trace.trial_id}: no task {trace.task_id!r}")
+        scores.append(score_trial(trace, by_id[trace.task_id]))
+    return scores
+
+
+def write_scores(scores: Iterable[ScoreRecord], run_dir: Path) -> Path:
+    """Write scores.jsonl in `run_dir`, replacing any earlier one."""
+    path = run_dir / SCORES_FILENAME
+    path.write_text("".join(score.to_json_line() + "\n" for score in scores))
+    return path
+
+
+def read_scores(run_dir: Path) -> list[ScoreRecord]:
+    """The scores of a run, as write_scores() saved them."""
+    lines = (run_dir / SCORES_FILENAME).read_text().splitlines()
+    return [ScoreRecord.from_json_line(line) for line in lines if line.strip()]
+
+
+def summarize(scores: Iterable[ScoreRecord]) -> Counter[str]:
+    """How many trials got each outcome: "success" or a failure label."""
+    return Counter("success" if s.success else str(s.failure_label) for s in scores)
