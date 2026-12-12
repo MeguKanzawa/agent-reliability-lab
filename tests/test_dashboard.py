@@ -6,24 +6,38 @@ module attributes patched here are the ones the app sees. No test calls a real m
 
 from __future__ import annotations
 
+import json
+
 import pandas as pd
-import plotly.graph_objects as go
 import pytest
 from streamlit.testing.v1 import AppTest
 
 from arl.dashboard import charts, views
 from arl.data.loader import PROJECT_ROOT
+from arl.evaluation import metrics
+from arl.evaluation.labels import FailureLabel
 from arl.models.fake import FakeAdapter, call, say
 from arl.storage.repository import ResultsRepository
 from arl.storage.schema import TraceRecord
 
 APP = str(PROJECT_ROOT / "app.py")
 SAMPLE_RETAIL = PROJECT_ROOT / "tests" / "fixtures" / "retail_sample.csv"
+CHART_TITLES = [
+    "Success rate by condition",
+    "Success rate by task type",
+    "Success against cost per trial",
+    "Failures by condition",
+]
 
 
 def sample_trials() -> pd.DataFrame:
     frame, _ = views.load_run(str(views.SAMPLE_RUN), views.run_stamp(views.SAMPLE_RUN))
     return frame
+
+
+def figures(app: AppTest) -> list[dict]:
+    """Every chart the app drew, as Plotly figure JSON, in page order."""
+    return [json.loads(chart.proto.spec) for chart in app.get("plotly_chart")]
 
 
 # --- tables and helpers -------------------------------------------------------------------
@@ -60,6 +74,38 @@ def test_filters_keep_only_the_chosen_rows():
     kept = filters.apply(trials)
     assert len(kept) == 2
     assert set(kept["model"]) == {"qwen3.5-4b"} and set(kept["condition"]) == {"stress"}
+
+
+def test_chart_rows_match_the_metrics_trials_frame():
+    """The charts get the same numbers from the app as from Person A's metrics.load_run()."""
+    trials = sample_trials()
+    everything = views.Filters(
+        sorted(trials["model"].unique()), views.CONDITION_ORDER, sorted(trials["template"].unique())
+    )
+    ours = views.chart_rows(trials, everything).sort_values("trial_id", ignore_index=True)
+    theirs = metrics.load_run(views.SAMPLE_RUN, views.CONFIGS_DIR)
+    theirs = theirs.sort_values("trial_id", ignore_index=True)
+    columns = ["trial_id", "model", "condition", "template", "success", "failure_label"]
+    columns += ["infra", "tokens", "latency_s", "cost_usd", "retries_used"]
+    pd.testing.assert_frame_equal(ours[columns], theirs[columns])
+
+
+def test_chart_rows_drop_unscored_trials_and_apply_every_filter_but_the_model_one():
+    trials = sample_trials()
+    unscored = trials.index[:4]
+    trials.loc[unscored, "success"] = pd.NA
+    trials.loc[unscored, "failure_label"] = None
+    filters = views.Filters(["qwen3.5-4b"], ["stress"], sorted(trials["template"].unique()))
+    rows = views.chart_rows(trials, filters)
+    expected = trials[(trials["condition"] == "stress") & ~trials.index.isin(unscored)]
+    assert sorted(rows["trial_id"]) == sorted(expected["trial_id"])
+    assert set(rows["model"]) == {"gpt-6-luna", "qwen3.5-4b"}  # the charts filter models
+
+
+def test_chosen_is_none_when_every_option_is_picked():
+    assert views.chosen(["b", "a"], ["a", "b"]) is None
+    assert views.chosen(["a"], ["a", "b"]) == ["a"]
+    assert views.chosen([], ["a"]) == []
 
 
 def test_conditions_table_comes_from_the_perturbation_engine():
@@ -118,9 +164,10 @@ def test_pretty_json_and_paths(tmp_path):
 
 @pytest.fixture
 def app(monkeypatch, tmp_path):
-    """The app on the sample run only, with no raw data file."""
+    """The app on the sample run only, with no raw data file and no revenue table."""
     monkeypatch.setattr(views, "RESULTS_DIR", tmp_path / "results")
     monkeypatch.setattr(views, "RAW_PATH", tmp_path / "no_data.xlsx")
+    monkeypatch.setattr(views, "REVENUE_TABLE", tmp_path / "no_revenue.csv")
     return AppTest.from_file(APP, default_timeout=60)
 
 
@@ -143,6 +190,7 @@ def test_an_unscored_run_and_filters_that_keep_nothing(app, tmp_path):
     assert any("no scores yet" in info.value for info in app.info)
     assert app.toggle(key="only_failed").value is False  # no labels to filter on
     assert app.selectbox(key="trial").value == record.trial_id
+    assert not app.get("plotly_chart")  # no scores, so no charts
 
     models = next(m for m in app.sidebar.multiselect if m.label == "Models")
     models.unselect("qwen3.5-4b").run()
@@ -152,38 +200,57 @@ def test_an_unscored_run_and_filters_that_keep_nothing(app, tmp_path):
     assert "No trials match the filters." in [info.value for info in app.tabs[1].info]
 
 
-def test_charts_not_written_yet_show_a_note(app):
+def test_the_app_draws_the_four_charts_with_their_numbers(app):
     app.run()
-    notes = " ".join(info.value for info in app.info)
-    for name in ("success_by_condition", "success_heatmap", "cost_vs_success"):
-        assert f"charts.{name}" in notes
-    assert "charts.failure_distribution" in notes
-    assert "Download the data first" in notes
+    assert not app.exception
+    assert [figure["layout"]["title"]["text"] for figure in figures(app)] == CHART_TITLES
+    numbers = [e for e in app.expander if e.label == "Numbers behind this chart"]
+    assert len(numbers) == 4
+    assert "Download the data first" in " ".join(info.value for info in app.info)
 
 
-def test_the_charts_get_the_filtered_trials(app, monkeypatch):
-    seen: dict[str, object] = {}
+def test_the_charts_get_the_filters(app, monkeypatch):
+    seen: dict[str, tuple] = {}
 
-    def draw(name):
-        def chart(rows, *args):
-            seen[name] = (len(rows), args)
-            return go.Figure()
+    def spy(name):
+        real = getattr(charts, name)
+
+        def chart(rows, **options):
+            seen[name] = (len(rows), options)
+            return real(rows, **options)
 
         return chart
 
-    for name in ("success_by_condition", "failure_distribution", "cost_vs_success"):
-        monkeypatch.setattr(charts, name, draw(name))
+    for name in ("success_chart", "template_heatmap", "cost_scatter", "failure_chart"):
+        monkeypatch.setattr(charts, name, spy(name))
     app.run()
     models = next(m for m in app.sidebar.multiselect if m.label == "Models")
     models.unselect("gpt-6-luna").run()
     app.radio(key="measure").set_value("dollars").run()
+    app.multiselect(key="failure_types").unselect("INFRA").run()
     assert not app.exception
-    assert seen["success_by_condition"] == (15, ())
-    assert seen["cost_vs_success"] == (15, ("dollars",))
-    trials = sample_trials()
-    qwen_labelled = trials[(trials["model"] == "qwen3.5-4b") & trials["failure_label"].notna()]
-    assert seen["failure_distribution"][0] == len(qwen_labelled) == 11  # INFRA included
-    assert len(app.get("plotly_chart")) == 3
+    qwen = {"models": ["qwen3.5-4b"], "dark": False}
+    assert seen["success_chart"] == (30, {**qwen, "templates": None})
+    assert seen["template_heatmap"] == (30, qwen)
+    assert seen["cost_scatter"] == (30, {**qwen, "conditions": None, "measure": "usd"})
+    labels = [label.value for label in FailureLabel if label is not FailureLabel.INFRA]
+    assert seen["failure_chart"] == (30, {**qwen, "labels": labels})
+    success = figures(app)[0]
+    assert [bars["name"] for bars in success["data"]] == ["qwen3.5-4b"]
+    assert success["data"][0]["marker"]["color"] == charts.LIGHT["series"][1]  # its own color
+
+
+def test_trials_without_a_score_are_left_out_of_the_charts(app, tmp_path):
+    run = tmp_path / "results" / "final"
+    for line in (views.SAMPLE_RUN / "qwen3.5-4b.jsonl").read_text().splitlines():
+        ResultsRepository(run).append(TraceRecord.from_json_line(line))
+    scores = (views.SAMPLE_RUN / "scores.jsonl").read_text().splitlines()
+    qwen = [line for line in scores if ":qwen3.5-4b:" in line]
+    (run / "scores.jsonl").write_text("\n".join(qwen[:-3]) + "\n")
+    app.run()
+    assert not app.exception
+    assert app.warning[0].value.startswith("3 trials have no score yet")
+    assert len(figures(app)) == 4
 
 
 def test_the_trace_explorer_opens_a_trial(app):
@@ -241,9 +308,15 @@ def test_a_failed_live_run_shows_the_error(app, monkeypatch):
     assert "does not exist yet" in app.tabs[0].error[0].value
 
 
-def test_live_needs_the_config_tasks_file(app):
+def test_live_needs_the_config_tasks_file(app, monkeypatch, tmp_path):
+    configs = tmp_path / "configs"
+    configs.mkdir()
+    sample = (views.CONFIGS_DIR / "sample.toml").read_text()
+    missing = sample.replace("tests/fixtures/tasks_sample.jsonl", "data/not_built.jsonl")
+    (configs / "later.toml").write_text(missing)
+    monkeypatch.setattr(views, "CONFIGS_DIR", configs)
     app.run()
-    app.selectbox(key="live_config").set_value("full").run()
+    assert app.selectbox(key="live_config").value == "later"
     assert any("does not exist yet" in info.value for info in app.tabs[0].info)
 
 
@@ -256,6 +329,18 @@ def test_the_data_tab_loads_the_cleaned_data_on_request(app, monkeypatch, tmp_pa
     app.toggle(key="load_data").set_value(True).run()
     assert not app.exception
     countries = app.multiselect(key="countries")
-    assert "United Kingdom" in countries.options
-    countries.select("France").run()
-    assert any("charts.revenue_by_month" in info.value for info in app.tabs[3].info)
+    assert countries.options == ["United Kingdom", "Unspecified"]
+    countries.select("Unspecified").run()
+    assert not app.exception
+    revenue = figures(app)[-1]
+    assert revenue["layout"]["title"]["text"] == "Revenue by month"
+    assert revenue["layout"]["title"]["subtitle"]["text"].startswith("Countries: Unspecified")
+
+
+def test_the_data_tab_reads_the_saved_revenue_table(app, monkeypatch):
+    saved = PROJECT_ROOT / "results" / "final" / "revenue_by_month.csv"
+    monkeypatch.setattr(views, "REVENUE_TABLE", saved)
+    app.run()  # RAW_PATH is missing: the table alone is enough
+    assert not app.exception
+    assert "United Kingdom" in app.multiselect(key="countries").options
+    assert figures(app)[-1]["layout"]["title"]["text"] == "Revenue by month"

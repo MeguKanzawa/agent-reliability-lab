@@ -2,13 +2,14 @@
 
 Everything here reads saved results through ResultsRepository, so the dashboard replays a
 finished run without API keys. The one exception is "Run one task LIVE": it calls a model
-for real, shows the trace and saves nothing. The charts come from arl.dashboard.charts.
+for real, shows the trace and saves nothing. The charts come from arl.dashboard.charts
+(Person A), drawn from the same columns as arl.evaluation.metrics.trials_frame().
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,7 @@ from arl.dashboard import charts
 from arl.data.loader import PROJECT_ROOT, RAW_PATH, load_raw
 from arl.data.processor import clean
 from arl.data.tasks import Task, load_tasks
+from arl.evaluation import metrics
 from arl.evaluation.labels import FailureLabel
 from arl.experiments.config import RunConfig, build_adapter, load_config, load_models
 from arl.experiments.controller import (
@@ -39,6 +41,8 @@ SAMPLE_RUN = PROJECT_ROOT / "tests" / "fixtures" / "sample_run"
 SAMPLE_LABEL = "sample run (scripted, not results)"
 CONFIGS_DIR = PROJECT_ROOT / "configs"
 CLEANING_REPORT = RESULTS_DIR / "final" / "cleaning_report.csv"
+REVENUE_TABLE = RESULTS_DIR / "final" / "revenue_by_month.csv"
+NO_SCORES = "This run has no scores yet. Score it with scripts/score_run.py."
 CONDITION_ORDER = [c.value for c in Condition]
 EXPLORER_COLUMNS = [
     "model",
@@ -115,6 +119,34 @@ class Filters:
             & trials["template"].isin(self.templates)
         )
         return trials[keep]
+
+
+def is_scored(trials: pd.DataFrame) -> pd.Series:
+    """True for a trial with a score: a success flag, or a label (INFRA has only a label)."""
+    return trials["success"].notna() | trials["failure_label"].notna()
+
+
+def chart_rows(trials: pd.DataFrame, filters: Filters) -> pd.DataFrame:
+    """The scored trials the charts read, with the columns metrics.trials_frame() adds.
+
+    Every filter is applied except the model one: the charts take the models as an argument,
+    so each model keeps its color whichever other models are shown.
+    """
+    rows = trials[
+        is_scored(trials)
+        & trials["condition"].isin(filters.conditions)
+        & trials["template"].isin(filters.templates)
+    ]
+    return rows.assign(
+        infra=rows["failure_label"].eq(FailureLabel.INFRA.value),
+        tokens=rows["input_tokens"] + rows["output_tokens"],
+        cost_usd=rows["cost_usd"].astype("float64"),
+    )
+
+
+def chosen(picked: list[str], everything: Iterable[str]) -> list[str] | None:
+    """None when every option is picked, so a chart's subtitle says "all"."""
+    return None if set(everything) <= set(picked) else picked
 
 
 def conditions_table(mode: StressMode = "stale_docs") -> pd.DataFrame:
@@ -219,23 +251,13 @@ def show_path(path: Path) -> str:
 # --- pieces of the page -------------------------------------------------------------------
 
 
-def show_chart(
-    title: str,
-    draw: Callable[..., go.Figure],
-    rows: pd.DataFrame,
-    *args: Any,
-    empty: str = "No trials match the filters.",
-) -> None:
-    st.markdown(f"**{title}**")
-    if rows.empty:
-        st.info(empty)
-        return
-    try:
-        figure = draw(rows, *args)
-    except NotImplementedError:
-        st.info(f"This chart appears once `arl.dashboard.charts.{draw.__name__}` is written.")
-        return
-    st.plotly_chart(figure, width="stretch", key=f"chart_{title}")
+def show_chart(figure: go.Figure, key: str, numbers: pd.DataFrame | None = None) -> None:
+    """A chart in its own colors (theme=None keeps them), and the numbers behind it: some
+    light-mode colors are faint on white, so the values are also readable as a table."""
+    st.plotly_chart(figure, theme=None, width="stretch", key=f"chart_{key}")
+    if numbers is not None and not numbers.empty:
+        with st.expander("Numbers behind this chart"):
+            st.dataframe(numbers, hide_index=True)
 
 
 def render_message(message: dict[str, Any]) -> None:
@@ -337,37 +359,65 @@ def experiment_tab(run_dir: Path, trials: pd.DataFrame) -> None:
     live_section(run_name)
 
 
-def results_tab(trials: pd.DataFrame) -> None:
-    if not trials.empty and trials["success"].isna().all():
-        st.info("This run has no scores yet. Score it with scripts/score_run.py.")
-    show_chart("1 · Success rate by model and condition", charts.success_by_condition, trials)
-    show_chart("3 · Success rate by task type and condition", charts.success_heatmap, trials)
-    measure = st.radio(
-        "Cost measure for chart 4", ["tokens", "dollars"], horizontal=True, key="measure"
-    )
-    show_chart("4 · Success rate against cost", charts.cost_vs_success, trials, measure)
+def results_tab(trials: pd.DataFrame, filters: Filters, dark: bool) -> None:
+    scored = is_scored(trials)
+    if not scored.any():
+        st.info(NO_SCORES)
+    else:
+        if not scored.all():
+            st.warning(
+                f"{(~scored).sum()} trials have no score yet, so the charts leave them out. "
+                "Score the run again with scripts/score_run.py."
+            )
+        rows = chart_rows(trials, filters)
+        picked = rows[rows["model"].isin(filters.models)]
+        models = chosen(filters.models, trials["model"].unique())
+        templates = chosen(filters.templates, trials["template"].unique())
+        figure = charts.success_chart(rows, models=models, templates=templates, dark=dark)
+        show_chart(figure, "success", metrics.success_rates(picked))
+        figure = charts.template_heatmap(rows, models=models, dark=dark)
+        show_chart(figure, "heatmap", metrics.success_rates(picked, by=["template", "condition"]))
+        measure = st.radio(
+            "Cost measure for the last chart", ["tokens", "dollars"], horizontal=True, key="measure"
+        )
+        figure = charts.cost_scatter(
+            rows,
+            models=models,
+            conditions=chosen(filters.conditions, trials["condition"].unique()),
+            measure="usd" if measure == "dollars" else "tokens",
+            dark=dark,
+        )
+        show_chart(figure, "cost", metrics.cost_table(picked))
 
+    shown = filters.apply(trials)
     st.markdown("**Trials per model and condition**")
-    st.dataframe(outcome_table(trials), hide_index=True)
+    if shown.empty:
+        st.info("No trials match the filters.")
+    st.dataframe(outcome_table(shown), hide_index=True)
     st.download_button(
         "Download these trials as CSV",
-        trials.to_csv(index=False),
+        shown.to_csv(index=False),
         file_name="trials.csv",
         mime="text/csv",
         key="download",
     )
 
 
-def failures_tab(trials: pd.DataFrame, records: dict[str, TraceRecord]) -> None:
+def failures_tab(
+    trials: pd.DataFrame, filters: Filters, records: dict[str, TraceRecord], dark: bool
+) -> None:
     labels = [label.value for label in FailureLabel]
     picked = st.multiselect("Failure types", labels, default=labels, key="failure_types")
+    if is_scored(trials).any():
+        rows = chart_rows(trials, filters)
+        models = chosen(filters.models, trials["model"].unique())
+        figure = charts.failure_chart(rows, models=models, labels=chosen(picked, labels), dark=dark)
+        counts = metrics.failure_counts(rows[rows["model"].isin(filters.models)])
+        show_chart(figure, "failures", counts[counts["failure_label"].isin(picked)])
+    else:
+        st.info(NO_SCORES)
+    trials = filters.apply(trials)
     failed = trials[trials["failure_label"].isin(picked)]
-    show_chart(
-        "2 · Failures by condition",
-        charts.failure_distribution,
-        failed,
-        empty="No failed trials match the filters.",
-    )
 
     st.subheader("Trace explorer")
     scored = bool(trials["failure_label"].notna().any())
@@ -394,7 +444,7 @@ def failures_tab(trials: pd.DataFrame, records: dict[str, TraceRecord]) -> None:
     render_trace(records[trial_id], row["success"], row["failure_label"])
 
 
-def data_tab() -> None:
+def data_tab(dark: bool) -> None:
     st.subheader("Cleaning")
     if CLEANING_REPORT.is_file():
         st.dataframe(pd.read_csv(CLEANING_REPORT), hide_index=True)
@@ -402,16 +452,18 @@ def data_tab() -> None:
         st.info("scripts/clean_data.py writes results/final/cleaning_report.csv.")
 
     st.subheader("Revenue by month")
-    if not RAW_PATH.is_file():
+    if REVENUE_TABLE.is_file():  # saved by scripts/clean_data.py: no raw data needed
+        sales = pd.read_csv(REVENUE_TABLE, dtype={"Month": str, "Country": str})
+    elif not RAW_PATH.is_file():
         st.info("Download the data first: uv run python scripts/download_data.py")
         return
-    if not st.toggle("Load the cleaned data (about 30 s the first time)", key="load_data"):
+    elif st.toggle("Load the cleaned data (about 30 s the first time)", key="load_data"):
+        sales = clean_sales(str(RAW_PATH))
+    else:
         return
-    sales = clean_sales(str(RAW_PATH))
     countries = sorted(sales["Country"].dropna().unique())
     picked = st.multiselect("Countries", countries, key="countries", placeholder="All countries")
-    rows = sales[sales["Country"].isin(picked)] if picked else sales
-    show_chart("Revenue by month", charts.revenue_by_month, rows, empty="No sales match.")
+    show_chart(charts.revenue_chart(sales, countries=picked or None, dark=dark), "revenue")
 
 
 def live_section(run_name: str) -> None:
@@ -487,15 +539,16 @@ def render(version: str) -> None:
             "This is the scripted sample run in tests/fixtures/sample_run: 30 made-up trials "
             "that cover every failure label, for testing the app. They are not results."
         )
-    shown = sidebar_filters(trials, label).apply(trials)
-    st.sidebar.caption(f"{len(shown)} of {len(trials)} trials")
+    filters = sidebar_filters(trials, label)
+    st.sidebar.caption(f"{len(filters.apply(trials))} of {len(trials)} trials")
+    dark = st.context.theme.get("type") == "dark"
 
     experiment, results, failures, data = st.tabs(["Experiment", "Results", "Failures", "Data"])
     with experiment:
         experiment_tab(run_dir, trials)
     with results:
-        results_tab(shown)
+        results_tab(trials, filters, dark)
     with failures:
-        failures_tab(shown, records)
+        failures_tab(trials, filters, records, dark)
     with data:
-        data_tab()
+        data_tab(dark)
