@@ -15,12 +15,19 @@ from __future__ import annotations
 
 import math
 from collections.abc import Iterable, Sequence
+from pathlib import Path
 
 import pandas as pd
 
 from arl.data.tasks import Task
 from arl.evaluation.labels import FailureLabel
-from arl.evaluation.scoring import latest_attempts
+from arl.evaluation.scoring import (
+    latest_attempts,
+    read_scores,
+    read_traces,
+    tasks_for_run,
+    trace_files,
+)
 from arl.storage.schema import Condition, ScoreRecord, TraceRecord
 
 Z_95 = 1.959963984540054  # two-sided 95% normal quantile
@@ -92,6 +99,15 @@ def trials_frame(
     frame["success"] = frame["success"].astype("boolean")
     frame["cost_usd"] = frame["cost_usd"].astype("float64")
     return frame
+
+
+def load_run(run_dir: Path, configs_dir: Path) -> pd.DataFrame:
+    """The trials frame of a scored run folder: its traces, scores.jsonl and the run's tasks."""
+    traces = read_traces(trace_files(run_dir))
+    run_names = sorted({trace.run_name for trace in traces})
+    if len(run_names) != 1:
+        raise ValueError(f"Expected one run in {run_dir}, found {run_names}")
+    return trials_frame(traces, read_scores(run_dir), tasks_for_run(run_names[0], configs_dir))
 
 
 # --- success ------------------------------------------------------------------------------
