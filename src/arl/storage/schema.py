@@ -63,7 +63,9 @@ class TraceRecord(_Record):
     model: str  # config name, e.g. "qwen3.5-4b"
     condition: Condition
     task_id: str
-    template: str  # the task's template, so results can be grouped without the tasks file
+    # The task's template, so results can be grouped without the tasks file. The controller
+    # always sets it; it is optional so traces built to the Day-1 contract stay valid.
+    template: str | None = None
     repeat: int = Field(ge=0)
     interface_version: str  # the tool version enforced: "v1" or "v2"
     shown_version: str  # the tool version shown to the model
