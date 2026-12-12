@@ -1,0 +1,68 @@
+"""Tests for scripts/run_experiment.py, with fake adapters (no API calls)."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+
+import pytest
+
+from arl.data.loader import PROJECT_ROOT
+from arl.models.base import ModelAdapter, ModelTurn
+from arl.storage.repository import ResultsRepository
+
+SCRIPT = PROJECT_ROOT / "scripts" / "run_experiment.py"
+SAMPLE = str(PROJECT_ROOT / "configs" / "sample.toml")
+
+
+def load_script():
+    spec = importlib.util.spec_from_file_location("run_experiment", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Answers(ModelAdapter):
+    def complete(self, messages, tools):
+        return ModelTurn("ANSWER: 0", [], 10, 2, 0.0)
+
+
+@pytest.fixture
+def script(monkeypatch):
+    module = load_script()
+    monkeypatch.setattr(module, "build_adapter", lambda name, settings: Answers(name, "id"))
+    monkeypatch.setattr(module, "load_dotenv", lambda: None)
+    return module
+
+
+def test_dry_run_prints_the_plan_and_calls_nothing(script, tmp_path, capsys):
+    assert script.main([SAMPLE, "--dry-run", "--output-dir", str(tmp_path)]) == 0
+    out = capsys.readouterr().out
+    assert "30 trials" in out
+    assert "qwen3.5-4b" in out and "gpt-6-luna" in out
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_model_flag_runs_one_model_into_its_own_file(script, tmp_path, capsys):
+    assert script.main([SAMPLE, "--model", "qwen3.5-4b", "--output-dir", str(tmp_path)]) == 0
+    repo = ResultsRepository(tmp_path)
+    assert [p.name for p in repo.trace_files()] == ["qwen3.5-4b.jsonl"]
+    assert len(repo.load_traces()) == 15
+    assert "15 trials run" in capsys.readouterr().out
+
+
+def test_limit_then_resume(script, tmp_path):
+    args = [SAMPLE, "--model", "gpt-6-luna", "--output-dir", str(tmp_path)]
+    script.main([*args, "--limit", "4"])
+    assert len(ResultsRepository(tmp_path).load_traces()) == 4
+    script.main(args)
+    assert len(ResultsRepository(tmp_path).load_traces()) == 15
+
+
+def test_missing_tasks_file_is_explained(script, tmp_path, capsys):
+    config = tmp_path / "run.toml"
+    config.write_text(
+        Path(SAMPLE).read_text().replace("tests/fixtures/tasks_sample.jsonl", "data/nope.jsonl")
+    )
+    assert script.main([str(config), "--dry-run"]) == 1
+    assert "build_tasks.py" in capsys.readouterr().out

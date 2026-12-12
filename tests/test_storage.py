@@ -1,13 +1,15 @@
-"""Tests for arl.storage: the trace and score record formats."""
+"""Tests for arl.storage: the trace and score record formats, and ResultsRepository."""
 
 from __future__ import annotations
 
 import json
 
+import pandas as pd
 import pytest
 from pydantic import ValidationError
 
 from arl.evaluation.labels import FailureLabel
+from arl.storage.repository import FRAME_COLUMNS, ResultsRepository
 from arl.storage.schema import (
     SCHEMA_VERSION,
     Condition,
@@ -25,6 +27,7 @@ def make_record(**overrides) -> TraceRecord:
         "model": "qwen3.5-4b",
         "condition": "stress",
         "task_id": "t1",
+        "template": "invoice_total",
         "repeat": 0,
         "interface_version": "v2",
         "shown_version": "v2",
@@ -117,3 +120,119 @@ def test_score_record_round_trips():
 def test_score_record_allows_infra_without_success():
     score = ScoreRecord(trial_id="t", success=None, failure_label=FailureLabel.INFRA)
     assert score.success is None
+
+
+# --- ResultsRepository --------------------------------------------------------------------
+
+
+def record_for(n: int, model: str = "qwen3.5-4b", **overrides) -> TraceRecord:
+    return make_record(trial_id=f"pilot:{model}:t{n}:stress:r0", model=model, **overrides)
+
+
+def test_append_then_load_round_trips(tmp_path):
+    repo = ResultsRepository(tmp_path / "run")
+    records = [record_for(1), record_for(2)]
+    for record in records:
+        repo.append(record)
+    assert repo.load_traces("qwen3.5-4b") == records
+    assert repo.completed_ids("qwen3.5-4b") == {r.trial_id for r in records}
+    assert repo.traces_path("qwen3.5-4b").read_text().count("\n") == 2
+
+
+def test_each_model_gets_its_own_file(tmp_path):
+    repo = ResultsRepository(tmp_path)
+    repo.append(record_for(1, model="qwen3.5-4b"))
+    repo.append(record_for(1, model="gpt-6-luna"))
+    assert [p.name for p in repo.trace_files()] == ["gpt-6-luna.jsonl", "qwen3.5-4b.jsonl"]
+    assert len(repo.load_traces()) == 2
+    assert len(repo.load_traces("gpt-6-luna")) == 1
+
+
+def test_missing_folder_loads_as_empty(tmp_path):
+    repo = ResultsRepository(tmp_path / "nothing")
+    assert repo.trace_files() == []
+    assert repo.load_traces() == []
+    assert repo.load_scores() == {}
+    assert repo.read_meta("qwen3.5-4b") == {}
+
+
+def test_half_written_last_line_is_skipped_then_cut(tmp_path, caplog):
+    repo = ResultsRepository(tmp_path)
+    repo.append(record_for(1))
+    path = repo.traces_path("qwen3.5-4b")
+    with path.open("a") as f:
+        f.write(record_for(2).to_json_line()[:50])  # the process died mid-write
+    assert repo.completed_ids("qwen3.5-4b") == {record_for(1).trial_id}
+    assert "half-written" in caplog.text
+    repo.append(record_for(2))
+    assert [r.trial_id for r in repo.load_traces("qwen3.5-4b")] == [
+        record_for(1).trial_id,
+        record_for(2).trial_id,
+    ]
+
+
+def test_cut_handles_a_file_with_only_a_partial_line(tmp_path):
+    repo = ResultsRepository(tmp_path)
+    repo.traces_path("qwen3.5-4b").write_text('{"trial_id": "x"')
+    repo.append(record_for(1))
+    assert len(repo.load_traces("qwen3.5-4b")) == 1
+
+
+def test_a_corrupt_line_in_the_middle_is_an_error(tmp_path):
+    repo = ResultsRepository(tmp_path)
+    repo.traces_path("qwen3.5-4b").write_text("{bad}\n" + record_for(1).to_json_line() + "\n")
+    with pytest.raises(ValueError, match="line 1"):
+        repo.load_traces()
+
+
+def test_a_repeated_trial_keeps_the_later_line(tmp_path, caplog):
+    repo = ResultsRepository(tmp_path)
+    repo.append(record_for(1, attempt=1))
+    repo.append(record_for(1, attempt=2))
+    [record] = repo.load_traces()
+    assert record.attempt == 2
+    assert "appears twice" in caplog.text
+
+
+def test_blank_lines_are_ignored(tmp_path):
+    repo = ResultsRepository(tmp_path)
+    repo.traces_path("qwen3.5-4b").write_text("\n" + record_for(1).to_json_line() + "\n\n")
+    assert len(repo.load_traces()) == 1
+
+
+def test_scores_round_trip_and_are_not_read_as_traces(tmp_path):
+    repo = ResultsRepository(tmp_path)
+    repo.append(record_for(1))
+    scores = [ScoreRecord(trial_id=record_for(1).trial_id, success=True, failure_label=None)]
+    repo.save_scores(scores)
+    assert repo.load_scores() == {scores[0].trial_id: scores[0]}
+    assert [p.name for p in repo.trace_files()] == ["qwen3.5-4b.jsonl"]
+
+
+def test_meta_round_trips(tmp_path):
+    repo = ResultsRepository(tmp_path / "run")
+    repo.write_meta("qwen3.5-4b", {"sessions": [{"code_version": "abc"}]})
+    assert repo.read_meta("qwen3.5-4b") == {"sessions": [{"code_version": "abc"}]}
+
+
+def test_to_frame_flattens_traces_and_joins_scores(tmp_path):
+    repo = ResultsRepository(tmp_path)
+    repo.append(record_for(1))
+    repo.append(record_for(2, cost_usd=0.002))
+    repo.save_scores(
+        [ScoreRecord(trial_id=record_for(1).trial_id, success=False, failure_label="INVALID_ARGS")]
+    )
+    frame = repo.to_frame().set_index("trial_id")
+    assert list(frame.reset_index().columns) == FRAME_COLUMNS
+    first, second = frame.loc[record_for(1).trial_id], frame.loc[record_for(2).trial_id]
+    assert (first["success"], first["failure_label"]) == (False, "INVALID_ARGS")
+    assert pd.isna(second["success"]) and pd.isna(second["failure_label"])
+    assert (first["tool_call_count"], first["invalid_call_count"]) == (1, 1)
+    assert first["condition"] == "stress"
+    assert pd.isna(first["cost_usd"]) and second["cost_usd"] == pytest.approx(0.002)
+
+
+def test_to_frame_of_an_empty_run_has_the_columns(tmp_path):
+    frame = ResultsRepository(tmp_path).to_frame()
+    assert frame.empty
+    assert list(frame.columns) == FRAME_COLUMNS
