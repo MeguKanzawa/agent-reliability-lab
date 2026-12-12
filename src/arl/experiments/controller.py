@@ -6,7 +6,9 @@ halfway resumes by skipping the ids already saved: no trial runs twice, none goe
 
 Trial order is shuffled with the config's seed, so slow drift on a model server during a
 long run hits all three conditions alike. A trial that ends on an InfraError is re-run up to
-`infra_retries` times; only its last attempt is saved, with its attempt number.
+`infra_retries` times; only its last attempt is saved, with its attempt number. A resumed
+run also runs again every trial saved as INFRA. When `max_infra_in_a_row` trials in a row end
+as INFRA, the model server is probably down, so the run stops instead of using up the plan.
 
 The seed fixes the tasks, their order and the perturbations. Hosted models can still answer
 differently at temperature 0, so exact results come from replaying the saved traces.
@@ -53,15 +55,23 @@ class TrialSpec:
 @dataclass(frozen=True)
 class RunSummary:
     planned: int  # trials in the plan for the models asked for
-    already_done: int  # skipped because they were saved before
+    already_done: int  # skipped because they were saved before with an outcome
     ran: int  # run and saved in this session
-    infra: int  # of those, still INFRA after every retry
+    infra: int  # of those, still INFRA after every retry: the next run runs them again
+    stopped_early: bool = False  # stopped because too many trials in a row ended as INFRA
 
     def __str__(self) -> str:
-        return (
-            f"{self.ran} trials run, {self.already_done} already saved, "
-            f"{self.planned - self.already_done - self.ran} left; {self.infra} ended as INFRA"
+        left = self.planned - self.already_done - self.ran + self.infra
+        text = (
+            f"{self.ran} trials run, {self.already_done} already done, {left} left; "
+            f"{self.infra} ended as INFRA"
         )
+        if self.stopped_early:
+            text += (
+                ". Stopped early: the last trials all failed on the model server. Check that "
+                "it is up, then run the same command again."
+            )
+        return text
 
 
 def make_trial_id(run: str, model: str, task_id: str, condition: Condition, repeat: int) -> str:
@@ -106,6 +116,8 @@ class ExperimentController:
         engine: Turns a condition into a TrialSetup. Defaults to the config's stress mode.
         code_version: Saved in every trace. Defaults to the current git commit.
         backoff_s: Seconds to wait before re-running an INFRA trial, times the attempt number.
+        max_infra_in_a_row: Stop the run after this many trials in a row end as INFRA
+            (None: never stop).
     """
 
     def __init__(
@@ -118,6 +130,7 @@ class ExperimentController:
         engine: PerturbationEngine | None = None,
         code_version: str | None = None,
         backoff_s: float = 2.0,
+        max_infra_in_a_row: int | None = 3,
         sleep: Callable[[float], None] = time.sleep,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
@@ -131,6 +144,7 @@ class ExperimentController:
         self.engine = engine or PerturbationEngine(mode=config.stress_mode)
         self.code_version = code_version or git_version()
         self.backoff_s = backoff_s
+        self.max_infra_in_a_row = max_infra_in_a_row
         self.sleep = sleep
         self.now = now
 
@@ -154,7 +168,7 @@ class ExperimentController:
         return specs
 
     def run(self, models: Sequence[str] | None = None, limit: int | None = None) -> RunSummary:
-        """Run every planned trial not saved yet (at most `limit` of them) and save each one."""
+        """Run every planned trial not done yet (at most `limit` of them) and save each one."""
         models = self._check_models(models)
         if missing := [m for m in models if m not in self.adapters]:
             raise ValueError(f"No adapter for models {missing}")
@@ -167,11 +181,13 @@ class ExperimentController:
         for model in models:
             self._start_session(model, sum(spec.model == model for spec in todo))
 
-        infra = 0
+        infra = in_a_row = 0
         for number, spec in enumerate(todo, start=1):
             record = self.run_trial(spec)
             self.repository.append(record)
-            infra += record.stop_reason is StopReason.INFRA_ERROR
+            failed = record.stop_reason is StopReason.INFRA_ERROR
+            infra += failed
+            in_a_row = in_a_row + 1 if failed else 0
             logger.info(
                 "[%d/%d] %s %s %s -> %s (%d calls, %.1f s)",
                 number,
@@ -183,6 +199,9 @@ class ExperimentController:
                 record.model_calls,
                 record.latency_s,
             )
+            if self.max_infra_in_a_row and in_a_row >= self.max_infra_in_a_row:
+                logger.error("%d trials in a row ended as INFRA; stopping the run", in_a_row)
+                return RunSummary(len(specs), already_done, number, infra, stopped_early=True)
         return RunSummary(len(specs), already_done, len(todo), infra)
 
     def run_trial(self, spec: TrialSpec, adapter: ModelAdapter | None = None) -> TraceRecord:
@@ -246,15 +265,16 @@ class ExperimentController:
         return models
 
     def progress(self, models: Sequence[str] | None = None) -> dict[str, dict[str, int]]:
-        """Per model: planned trials per condition, how many are saved, and how many are left."""
+        """Per model: planned trials per condition, how many are done, and how many are left
+        (trials saved as INFRA count as left: the next run runs them again)."""
         models = self._check_models(models)
         specs = self.plan(models)
         table: dict[str, dict[str, int]] = {}
         for model in models:
             mine = [s for s in specs if s.model == model]
-            saved = self.repository.completed_ids(model) & {s.trial_id for s in mine}
+            done = self.repository.completed_ids(model) & {s.trial_id for s in mine}
             row = {c.value: sum(s.condition is c for s in mine) for c in self.config.conditions}
-            table[model] = {**row, "saved": len(saved), "left": len(mine) - len(saved)}
+            table[model] = {**row, "done": len(done), "left": len(mine) - len(done)}
         return table
 
     def _start_session(self, model: str, trials: int) -> None:

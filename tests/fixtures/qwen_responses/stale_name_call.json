@@ -1,0 +1,37 @@
+{
+  "id": "chatcmpl-3",
+  "object": "chat.completion",
+  "created": 1765454400,
+  "model": "Qwen/Qwen3.5-4B",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "reasoning_content": null,
+        "content": null,
+        "tool_calls": [
+          {
+            "id": "chatcmpl-tool-3a",
+            "type": "function",
+            "function": {
+              "name": "get_invoice",
+              "arguments": "{\"invoice_no\": \"559790\"}"
+            }
+          }
+        ]
+      },
+      "logprobs": null,
+      "finish_reason": "tool_calls",
+      "stop_reason": null
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 812,
+    "completion_tokens": 23,
+    "total_tokens": 835,
+    "prompt_tokens_details": null
+  },
+  "prompt_logprobs": null,
+  "kv_transfer_params": null
+}

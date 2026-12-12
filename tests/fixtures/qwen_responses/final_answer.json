@@ -1,0 +1,28 @@
+{
+  "id": "chatcmpl-4",
+  "object": "chat.completion",
+  "created": 1765454400,
+  "model": "Qwen/Qwen3.5-4B",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "reasoning_content": null,
+        "content": "The total revenue of invoice 559790 was 326.40.\nANSWER: 326.40",
+        "tool_calls": []
+      },
+      "logprobs": null,
+      "finish_reason": "stop",
+      "stop_reason": null
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 1104,
+    "completion_tokens": 21,
+    "total_tokens": 1125,
+    "prompt_tokens_details": null
+  },
+  "prompt_logprobs": null,
+  "kv_transfer_params": null
+}

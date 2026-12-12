@@ -39,7 +39,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 def print_progress(controller: ExperimentController, models: list[str]) -> None:
     table = controller.progress(models)
-    columns = [*controller.config.conditions, "saved", "left"]
+    columns = [*controller.config.conditions, "done", "left"]
     print(f"{'model':<14}" + "".join(f"{c:>10}" for c in columns))
     for model, row in table.items():
         print(f"{model:<14}" + "".join(f"{row[c]:>10}" for c in columns))
@@ -73,7 +73,7 @@ def main(argv: list[str] | None = None) -> int:
     summary = controller.run(models, limit=args.limit)
     print(summary)
     print_progress(controller, models)
-    return 0
+    return 1 if summary.stopped_early else 0
 
 
 if __name__ == "__main__":
