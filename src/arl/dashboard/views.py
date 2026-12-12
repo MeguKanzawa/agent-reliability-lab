@@ -1,0 +1,501 @@
+"""The dashboard's tabs: Experiment, Results, Failures and Data. app.py calls render().
+
+Everything here reads saved results through ResultsRepository, so the dashboard replays a
+finished run without API keys. The one exception is "Run one task LIVE": it calls a model
+for real, shows the trace and saves nothing. The charts come from arl.dashboard.charts.
+"""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import pandas as pd
+import plotly.graph_objects as go
+import streamlit as st
+
+from arl.agents.tools import RENAMES
+from arl.dashboard import charts
+from arl.data.loader import PROJECT_ROOT, RAW_PATH, load_raw
+from arl.data.processor import clean
+from arl.data.tasks import Task, load_tasks
+from arl.evaluation.labels import FailureLabel
+from arl.experiments.config import RunConfig, build_adapter, load_config, load_models
+from arl.experiments.controller import (
+    ExperimentController,
+    TrialSpec,
+    handlers_for,
+    make_trial_id,
+)
+from arl.experiments.perturb import PerturbationEngine, StressMode
+from arl.storage.repository import ResultsRepository, traces_to_frame
+from arl.storage.schema import Condition, TraceRecord
+
+RESULTS_DIR = PROJECT_ROOT / "results"
+SAMPLE_RUN = PROJECT_ROOT / "tests" / "fixtures" / "sample_run"
+SAMPLE_LABEL = "sample run (scripted, not results)"
+CONFIGS_DIR = PROJECT_ROOT / "configs"
+CLEANING_REPORT = RESULTS_DIR / "final" / "cleaning_report.csv"
+CONDITION_ORDER = [c.value for c in Condition]
+EXPLORER_COLUMNS = [
+    "model",
+    "task_id",
+    "condition",
+    "success",
+    "failure_label",
+    "stop_reason",
+    "tool_call_count",
+    "invalid_call_count",
+    "retries_used",
+    "latency_s",
+    "trial_id",
+]
+
+
+# --- loading ------------------------------------------------------------------------------
+
+
+def find_runs(results_dir: Path) -> dict[str, Path]:
+    """Run folders under `results_dir` that hold traces (final first), then the sample run."""
+    folders = {p.parent for p in results_dir.rglob("*.jsonl")} if results_dir.is_dir() else set()
+    found = sorted(
+        (f for f in folders if ResultsRepository(f).trace_files()),
+        key=lambda f: (f.name != "final", f.as_posix()),
+    )
+    runs = {f"{results_dir.name}/{f.relative_to(results_dir).as_posix()}": f for f in found}
+    runs[SAMPLE_LABEL] = SAMPLE_RUN
+    return runs
+
+
+def run_stamp(run_dir: Path) -> tuple[tuple[str, int, int], ...]:
+    """Name, change time and size of each file of a run: a new trial changes it."""
+    return tuple(
+        (p.name, p.stat().st_mtime_ns, p.stat().st_size) for p in sorted(run_dir.glob("*.jsonl"))
+    )
+
+
+@st.cache_data(show_spinner="Loading the run...")
+def load_run(run_dir: str, stamp: tuple) -> tuple[pd.DataFrame, dict[str, TraceRecord]]:
+    """One row per trial (FRAME_COLUMNS), and every trace by trial id. `stamp` (run_stamp)
+    is part of the cache key, so the run reloads when one of its files changes."""
+    repository = ResultsRepository(Path(run_dir))
+    records = repository.load_traces()
+    frame = traces_to_frame(records, repository.load_scores())
+    return frame, {record.trial_id: record for record in records}
+
+
+@st.cache_resource(show_spinner="Cleaning the data (about 30 s)...")
+def clean_sales(raw_path: str) -> pd.DataFrame:
+    return clean(load_raw(raw_path))[0]
+
+
+@st.cache_resource(show_spinner="Loading the tool data...")
+def live_handlers(config_path: str) -> dict:
+    return handlers_for(load_config(config_path))
+
+
+# --- tables -------------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Filters:
+    """The sidebar's choices. Every chart and table uses the trials they keep."""
+
+    models: list[str]
+    conditions: list[str]
+    templates: list[str]
+
+    def apply(self, trials: pd.DataFrame) -> pd.DataFrame:
+        keep = (
+            trials["model"].isin(self.models)
+            & trials["condition"].isin(self.conditions)
+            & trials["template"].isin(self.templates)
+        )
+        return trials[keep]
+
+
+def conditions_table(mode: StressMode = "stale_docs") -> pd.DataFrame:
+    """What each condition shows and accepts, read from the PerturbationEngine itself."""
+    engine = PerturbationEngine(mode=mode)
+    rows = []
+    for condition in Condition:
+        setup = engine.apply(condition)
+        rows.append(
+            {
+                "condition": condition.value.upper(),
+                "examples in the prompt": "v1",
+                "tool schemas shown": setup.shown_version,
+                "arguments accepted": setup.enforced_version,
+                "retries after a rejected call": setup.retry_budget,
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def renames_table() -> pd.DataFrame:
+    return pd.DataFrame(
+        [
+            {"tool": tool, "v1 parameter": old, "v2 parameter": new}
+            for tool, renames in RENAMES.items()
+            for old, new in renames.items()
+        ]
+    )
+
+
+def outcome_table(trials: pd.DataFrame) -> pd.DataFrame:
+    """Per model and condition: trials, and how many succeeded, failed or have no outcome."""
+    success = trials["success"]
+    counts = pd.DataFrame(
+        {
+            "model": trials["model"],
+            "condition": pd.Categorical(trials["condition"], CONDITION_ORDER, ordered=True),
+            "succeeded": success.eq(True).fillna(False).astype(int),
+            "failed": success.eq(False).fillna(False).astype(int),
+            "INFRA or unscored": success.isna().astype(int),
+        }
+    )
+    table = counts.groupby(["model", "condition"], observed=True).sum()
+    table.insert(0, "trials", table.sum(axis=1))
+    return table.reset_index()
+
+
+def run_facts(run_dir: Path, trials: pd.DataFrame) -> pd.DataFrame:
+    """Per model: its model id (from the run's metadata), trials, dates and code versions."""
+    repository = ResultsRepository(run_dir)
+    rows = []
+    for model, mine in trials.groupby("model"):
+        meta = repository.read_meta(str(model))
+        rows.append(
+            {
+                "model": model,
+                "model id": meta.get("model_id", "-"),
+                "trials": len(mine),
+                "first trial": mine["started_at"].min(),
+                "last trial": mine["started_at"].max(),
+                "code versions": ", ".join(sorted(mine["code_version"].unique())),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def outcome_text(success: Any, failure_label: Any) -> str:
+    if not pd.isna(failure_label):
+        return str(failure_label)
+    if pd.isna(success):
+        return "not scored"
+    return "success" if success else "failed"
+
+
+def trial_label(row: pd.Series) -> str:
+    outcome = outcome_text(row["success"], row["failure_label"])
+    return f"{row['model']} · {row['task_id']} · {row['condition']} · {outcome}"
+
+
+def pretty_json(text: Any) -> str:
+    try:
+        return json.dumps(json.loads(text), indent=2)
+    except (TypeError, ValueError):
+        return str(text)
+
+
+def _condition_order(column: pd.Series) -> pd.Series:
+    """Sort key: conditions in experiment order (baseline, stress, recovery), others as is."""
+    if column.name == "condition":
+        return column.map(CONDITION_ORDER.index)
+    return column
+
+
+def show_path(path: Path) -> str:
+    return (
+        path.relative_to(PROJECT_ROOT).as_posix()
+        if path.is_relative_to(PROJECT_ROOT)
+        else str(path)
+    )
+
+
+# --- pieces of the page -------------------------------------------------------------------
+
+
+def show_chart(
+    title: str,
+    draw: Callable[..., go.Figure],
+    rows: pd.DataFrame,
+    *args: Any,
+    empty: str = "No trials match the filters.",
+) -> None:
+    st.markdown(f"**{title}**")
+    if rows.empty:
+        st.info(empty)
+        return
+    try:
+        figure = draw(rows, *args)
+    except NotImplementedError:
+        st.info(f"This chart appears once `arl.dashboard.charts.{draw.__name__}` is written.")
+        return
+    st.plotly_chart(figure, width="stretch", key=f"chart_{title}")
+
+
+def render_message(message: dict[str, Any]) -> None:
+    role, content = message["role"], message.get("content")
+    if role == "system":
+        with st.expander("System prompt"):
+            st.text(content)
+    elif role == "user":
+        with st.chat_message("user"):
+            st.text(content)
+    elif role == "assistant":
+        with st.chat_message("assistant"):
+            if content:
+                st.text(content)
+            for call in message.get("tool_calls") or []:
+                function = call["function"]
+                st.code(f"{function['name']}({function['arguments']})", language="python")
+    else:  # a tool result, or the error the registry sent back
+        with st.chat_message("tool", avatar=":material/build:"):
+            st.code(pretty_json(content), language="json")
+
+
+def render_trace(
+    record: TraceRecord,
+    success: Any = None,
+    failure_label: Any = None,
+    reference: dict | None = None,
+) -> None:
+    """One trial: its outcome, the whole conversation, every tool call and the final answer."""
+    columns = st.columns(5)
+    columns[0].metric("Outcome", outcome_text(success, failure_label))
+    columns[1].metric("Stop reason", record.stop_reason.value)
+    columns[2].metric("Model calls", record.model_calls)
+    columns[3].metric("Tokens", f"{record.input_tokens + record.output_tokens:,}")
+    columns[4].metric("Time", f"{record.latency_s:.1f} s")
+    facts = [
+        record.trial_id,
+        f"tools shown {record.shown_version}, accepted {record.interface_version}",
+        f"retries used {record.retries_used}",
+        f"attempt {record.attempt}",
+    ]
+    if record.cost_usd is not None:
+        facts.append(f"{record.cost_usd:.5f} USD")
+    st.caption(" · ".join(facts))
+
+    for message in record.messages:
+        render_message(message)
+    if record.tool_calls:
+        rejected = sum(not call.valid for call in record.tool_calls)
+        with st.expander(f"Tool calls: {len(record.tool_calls)}, {rejected} rejected"):
+            rows = [
+                {**call.model_dump(mode="json"), "arguments": json.dumps(call.arguments)}
+                for call in record.tool_calls
+            ]
+            st.dataframe(pd.DataFrame(rows), hide_index=True)
+    if record.infra_error:
+        st.error(f"Infra error: {record.infra_error}")
+    if record.final_answer is not None:
+        st.markdown("**Final answer**")
+        st.code(record.final_answer, language=None)
+    if reference is not None:
+        st.markdown("**Reference answer**")
+        st.code(json.dumps(reference), language="json")
+
+
+def sidebar_filters(trials: pd.DataFrame, run_label: str) -> Filters:
+    def pick(label: str, column: str, values: list[str]) -> list[str]:
+        return st.sidebar.multiselect(
+            label, values, default=values, key=f"filter_{column}_{run_label}"
+        )
+
+    present = set(trials["condition"])
+    return Filters(
+        models=pick("Models", "model", sorted(trials["model"].unique())),
+        conditions=pick("Conditions", "condition", [c for c in CONDITION_ORDER if c in present]),
+        templates=pick("Task types", "template", sorted(trials["template"].unique())),
+    )
+
+
+# --- tabs ---------------------------------------------------------------------------------
+
+
+def experiment_tab(run_dir: Path, trials: pd.DataFrame) -> None:
+    st.subheader("The experiment")
+    st.markdown(
+        "Two models answer questions about the UCI Online Retail data by calling 4 tools. "
+        "From interface v1 to v2, one parameter of each tool is renamed; its meaning stays "
+        "the same. Each task runs under 3 conditions:"
+    )
+    st.dataframe(conditions_table(), hide_index=True)
+    st.dataframe(renames_table(), hide_index=True)
+
+    st.subheader("This run")
+    st.markdown(f"`{show_path(run_dir)}`: {len(trials)} trials saved.")
+    if not trials.empty:
+        st.dataframe(run_facts(run_dir, trials), hide_index=True)
+
+    run_name = str(trials["run_name"].iloc[0]) if not trials.empty else "sample"
+    live_section(run_name)
+
+
+def results_tab(trials: pd.DataFrame) -> None:
+    if not trials.empty and trials["success"].isna().all():
+        st.info("This run has no scores yet. Score it with scripts/score_run.py.")
+    show_chart("1 · Success rate by model and condition", charts.success_by_condition, trials)
+    show_chart("3 · Success rate by task type and condition", charts.success_heatmap, trials)
+    measure = st.radio(
+        "Cost measure for chart 4", ["tokens", "dollars"], horizontal=True, key="measure"
+    )
+    show_chart("4 · Success rate against cost", charts.cost_vs_success, trials, measure)
+
+    st.markdown("**Trials per model and condition**")
+    st.dataframe(outcome_table(trials), hide_index=True)
+    st.download_button(
+        "Download these trials as CSV",
+        trials.to_csv(index=False),
+        file_name="trials.csv",
+        mime="text/csv",
+        key="download",
+    )
+
+
+def failures_tab(trials: pd.DataFrame, records: dict[str, TraceRecord]) -> None:
+    labels = [label.value for label in FailureLabel]
+    picked = st.multiselect("Failure types", labels, default=labels, key="failure_types")
+    failed = trials[trials["failure_label"].isin(picked)]
+    show_chart(
+        "2 · Failures by condition",
+        charts.failure_distribution,
+        failed,
+        empty="No failed trials match the filters.",
+    )
+
+    st.subheader("Trace explorer")
+    scored = bool(trials["failure_label"].notna().any())
+    only_failed = st.toggle(
+        "Only trials with the failure types above",
+        value=scored,
+        disabled=not scored,
+        key="only_failed",
+    )
+    table = failed if only_failed else trials
+    if table.empty:
+        st.info("No trials match the filters.")
+        return
+    table = table.sort_values(["model", "task_id", "condition"], key=_condition_order)
+    st.dataframe(table[EXPLORER_COLUMNS], hide_index=True)
+    rows = table.set_index("trial_id")
+    trial_id = st.selectbox(
+        "Open a trial",
+        list(rows.index),
+        format_func=lambda t: trial_label(rows.loc[t]),
+        key="trial",
+    )
+    row = rows.loc[trial_id]
+    render_trace(records[trial_id], row["success"], row["failure_label"])
+
+
+def data_tab() -> None:
+    st.subheader("Cleaning")
+    if CLEANING_REPORT.is_file():
+        st.dataframe(pd.read_csv(CLEANING_REPORT), hide_index=True)
+    else:
+        st.info("scripts/clean_data.py writes results/final/cleaning_report.csv.")
+
+    st.subheader("Revenue by month")
+    if not RAW_PATH.is_file():
+        st.info("Download the data first: uv run python scripts/download_data.py")
+        return
+    if not st.toggle("Load the cleaned data (about 30 s the first time)", key="load_data"):
+        return
+    sales = clean_sales(str(RAW_PATH))
+    countries = sorted(sales["Country"].dropna().unique())
+    picked = st.multiselect("Countries", countries, key="countries", placeholder="All countries")
+    rows = sales[sales["Country"].isin(picked)] if picked else sales
+    show_chart("Revenue by month", charts.revenue_by_month, rows, empty="No sales match.")
+
+
+def live_section(run_name: str) -> None:
+    st.subheader("Run one task LIVE")
+    st.caption(
+        "Calls the model for real, so its server or API key must be set in .env. "
+        "The trial is shown here and not saved."
+    )
+    configs = {p.stem: p for p in sorted(CONFIGS_DIR.glob("*.toml")) if p.stem != "models"}
+    names = list(configs)
+    default = names.index(run_name) if run_name in names else 0
+    name = st.selectbox("Config", names, index=default, key="live_config")
+    config = load_config(configs[name])
+    if not config.tasks_file.is_file():
+        st.info(f"{show_path(config.tasks_file)} does not exist yet.")
+        return
+    tasks = {task.task_id: task for task in load_tasks(config.tasks_file)[: config.n_tasks]}
+    left, middle, right = st.columns(3)
+    model = left.selectbox("Model", config.models, key="live_model")
+    condition = middle.selectbox("Condition", [c.value for c in config.conditions], key="live_cond")
+    task = tasks[right.selectbox("Task", list(tasks), key="live_task")]
+    st.markdown(f"> {task.prompt}")
+    if not st.button("Run LIVE", type="primary", key="live_run"):
+        return
+    try:
+        with st.spinner(f"Asking {model}..."):
+            record = run_live(config, configs[name], list(tasks.values()), task, model, condition)
+    except Exception as error:  # a missing key, an adapter not written yet, a server error
+        st.error(f"{type(error).__name__}: {error}")
+        return
+    render_trace(record, reference=task.reference)
+
+
+def run_live(
+    config: RunConfig,
+    config_path: Path,
+    tasks: list[Task],
+    task: Task,
+    model: str,
+    condition: str,
+) -> TraceRecord:
+    """Run one trial now, with INFRA re-runs, the way ExperimentController runs it; save nothing."""
+    adapter = build_adapter(model, load_models()[model])
+    controller = ExperimentController(
+        config,
+        tasks,
+        {model: adapter},
+        live_handlers(str(config_path)),
+        ResultsRepository(config.output_dir),
+        code_version="live",
+    )
+    spec = TrialSpec(
+        make_trial_id("live", model, task.task_id, Condition(condition), 0),
+        model,
+        task,
+        Condition(condition),
+        0,
+    )
+    return controller.run_trial(spec)
+
+
+def render(version: str) -> None:
+    """The whole dashboard."""
+    st.title("Agent Reliability Lab")
+    st.caption(f"v{version} · Do LLM agents still call tools correctly after a rename?")
+
+    runs = find_runs(RESULTS_DIR)
+    label = st.sidebar.selectbox("Run", list(runs), key="run")
+    run_dir = runs[label]
+    trials, records = load_run(str(run_dir), run_stamp(run_dir))
+    if run_dir == SAMPLE_RUN:
+        st.warning(
+            "This is the scripted sample run in tests/fixtures/sample_run: 30 made-up trials "
+            "that cover every failure label, for testing the app. They are not results."
+        )
+    shown = sidebar_filters(trials, label).apply(trials)
+    st.sidebar.caption(f"{len(shown)} of {len(trials)} trials")
+
+    experiment, results, failures, data = st.tabs(["Experiment", "Results", "Failures", "Data"])
+    with experiment:
+        experiment_tab(run_dir, trials)
+    with results:
+        results_tab(shown)
+    with failures:
+        failures_tab(shown, records)
+    with data:
+        data_tab()

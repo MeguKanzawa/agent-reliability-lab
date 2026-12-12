@@ -286,7 +286,7 @@ class ExperimentController:
             "model_id": adapter.model_id,
             "adapter": type(adapter).__name__,
             "usd_per_mtok": adapter.usd_per_mtok,
-            "config": self.config.model_dump(mode="json"),
+            "config": self.config.portable_dump(),
             "sessions": [],
         }
         meta["sessions"].append(

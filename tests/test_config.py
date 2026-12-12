@@ -9,7 +9,13 @@ import pytest
 
 from arl.data.loader import PROJECT_ROOT
 from arl.experiments import config as config_module
-from arl.experiments.config import ModelSettings, build_adapter, load_config, load_models
+from arl.experiments.config import (
+    ModelSettings,
+    RunConfig,
+    build_adapter,
+    load_config,
+    load_models,
+)
 from arl.storage.schema import Condition
 
 CONFIGS = PROJECT_ROOT / "configs"
@@ -170,3 +176,13 @@ def test_build_adapter_reraises_a_missing_dependency(monkeypatch):
     monkeypatch.setattr(config_module.importlib, "import_module", broken_import)
     with pytest.raises(ModuleNotFoundError, match="vllm_client"):
         build_adapter("q", ModelSettings(adapter="qwen", model_id="m"), env={})
+
+
+def test_portable_dump_writes_project_paths_relative_to_the_root(tmp_path):
+    config = load_config(CONFIGS / "sample.toml").model_copy(update={"output_dir": tmp_path})
+    data = config.portable_dump()
+    assert data["tasks_file"] == "tests/fixtures/tasks_sample.jsonl"
+    assert data["recorded_tools"] == "tests/fixtures/tool_results_sample.json"
+    assert data["data_file"] == "data/raw/Online Retail.xlsx"
+    assert data["output_dir"] == str(tmp_path)  # outside the project: kept absolute
+    assert RunConfig.model_validate(data) == config
