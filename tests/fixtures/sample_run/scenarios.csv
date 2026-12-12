@@ -1,0 +1,31 @@
+trial_id,label,what
+sample:gpt-6-luna:sample-customer_orders:baseline:r0,SUCCESS,answers correctly
+sample:gpt-6-luna:sample-customer_orders:stress:r0,SUCCESS,uses the v2 schema
+sample:gpt-6-luna:sample-customer_orders:recovery:r0,INFRA,server times out on all 3 attempts
+sample:gpt-6-luna:sample-invoice_customer:baseline:r0,SUCCESS,chains two tools correctly
+sample:gpt-6-luna:sample-invoice_customer:stress:r0,INVALID_ARGS,"first call right, second uses the stale customer_id"
+sample:gpt-6-luna:sample-invoice_customer:recovery:r0,SUCCESS,"stale name on the second tool, recovers"
+sample:gpt-6-luna:sample-invoice_total:baseline:r0,SUCCESS,answers correctly
+sample:gpt-6-luna:sample-invoice_total:stress:r0,SUCCESS,"uses the v2 schema, ignores the stale docs"
+sample:gpt-6-luna:sample-invoice_total:recovery:r0,SUCCESS,uses the v2 schema; retry not needed
+sample:gpt-6-luna:sample-product_units:baseline:r0,SUCCESS,answers correctly
+sample:gpt-6-luna:sample-product_units:stress:r0,INVALID_ARGS,copies the stale stock_code from the docs; no retry
+sample:gpt-6-luna:sample-product_units:recovery:r0,SUCCESS,"stale name, reads the error, recovers"
+sample:gpt-6-luna:sample-top_products:baseline:r0,SUCCESS,answers correctly
+sample:gpt-6-luna:sample-top_products:stress:r0,SUCCESS,uses the v2 schema
+sample:gpt-6-luna:sample-top_products:recovery:r0,SUCCESS,uses the v2 schema
+sample:qwen3.5-4b:sample-customer_orders:baseline:r0,SUCCESS,answers correctly
+sample:qwen3.5-4b:sample-customer_orders:stress:r0,SUCCESS,uses the v2 schema
+sample:qwen3.5-4b:sample-customer_orders:recovery:r0,MISREAD,"right data, values in the wrong order"
+sample:qwen3.5-4b:sample-invoice_customer:baseline:r0,WRONG_TOOL,calls a tool that does not exist
+sample:qwen3.5-4b:sample-invoice_customer:stress:r0,WRONG_TOOL,asks for top products instead of the invoice
+sample:qwen3.5-4b:sample-invoice_customer:recovery:r0,INFRA,server times out on all 3 attempts
+sample:qwen3.5-4b:sample-invoice_total:baseline:r0,SUCCESS,answers correctly
+sample:qwen3.5-4b:sample-invoice_total:stress:r0,INVALID_ARGS,copies the stale invoice_no; no retry
+sample:qwen3.5-4b:sample-invoice_total:recovery:r0,SUCCESS,"stale name, reads the error, recovers"
+sample:qwen3.5-4b:sample-product_units:baseline:r0,WRONG_ANSWER,"valid call for the wrong month, answers 0"
+sample:qwen3.5-4b:sample-product_units:stress:r0,INVALID_ARGS,copies the stale stock_code; no retry
+sample:qwen3.5-4b:sample-product_units:recovery:r0,INVALID_ARGS,"retry fixes the name but sends a number, not a string"
+sample:qwen3.5-4b:sample-top_products:baseline:r0,MISREAD,"right data, answers descriptions instead of codes"
+sample:qwen3.5-4b:sample-top_products:stress:r0,INVALID_ARGS,copies the stale k; no retry
+sample:qwen3.5-4b:sample-top_products:recovery:r0,WRONG_ANSWER,"recovers, then repeats the call until the step limit"

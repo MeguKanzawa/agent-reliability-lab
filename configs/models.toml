@@ -1,0 +1,21 @@
+# Model catalog: one table per model name used in a run config (models = [...]).
+# build_adapter() in src/arl/experiments/config.py turns an entry into a ModelAdapter.
+# Keys and URLs are read from the environment (.env), never written here.
+
+["qwen3.5-4b"]
+adapter = "qwen"                 # src/arl/models/qwen_adapter.py (Person B)
+model_id = "Qwen/Qwen3.5-4B"     # the model name the vLLM server serves
+base_url_env = "QWEN_BASE_URL"
+api_key_env = "QWEN_API_KEY"
+timeout_s = 120
+# No usd_per_mtok: self-hosted, so cost_usd is null; compare tokens and latency instead.
+
+["qwen3.5-4b".options]
+enable_thinking = false          # Qwen's thinking mode off: shorter, cheaper turns
+
+["gpt-6-luna"]
+adapter = "openai"               # src/arl/models/openai_adapter.py (Person A)
+model_id = "gpt-6-luna"
+api_key_env = "OPENAI_API_KEY"
+timeout_s = 60
+usd_per_mtok = [0.10, 0.50]      # input, output. Check the pricing page before the full run.
