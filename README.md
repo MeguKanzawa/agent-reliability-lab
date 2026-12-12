@@ -1,6 +1,6 @@
 # Agent Reliability Lab
 
-![CI](https://github.com/OWNER/agent-reliability-lab/actions/workflows/ci.yml/badge.svg)
+![CI](https://github.com/MeguKanzawa/agent-reliability-lab/actions/workflows/ci.yml/badge.svg)
 
 A Python app that tests whether LLM agents keep using tools correctly when a tool's interface changes, and whether a structured error plus one retry restores reliability, at what cost. CS5130 Fall 2026 final project.
 
@@ -8,15 +8,30 @@ A Python app that tests whether LLM agents keep using tools correctly when a too
 
 ## What it does
 
-Two models answer questions about the [UCI Online Retail dataset](https://archive.ics.uci.edu/dataset/352/online+retail) by calling tools. Each task runs under three conditions:
+Two models answer questions about the [UCI Online Retail dataset](https://archive.ics.uci.edu/dataset/352/online+retail) by calling 4 tools. Each task runs under three conditions:
 
-| Condition | Tool interface | On an invalid call |
-| --- | --- | --- |
-| BASELINE | original (v1) | trial fails |
-| STRESS | one parameter renamed (v2) | trial fails |
-| RECOVERY | one parameter renamed (v2) | structured error, then exactly one retry |
+| Condition | Tools shown and enforced | Usage examples in the system prompt | On an invalid call |
+| --- | --- | --- | --- |
+| BASELINE | v1 | v1 (they match the tools) | trial fails |
+| STRESS | v2: one parameter renamed per tool | v1 (stale) | trial fails |
+| RECOVERY | v2 | v1 (stale) | structured error, then exactly one retry |
 
 Every answer is graded against ground truth computed with pandas. Results are shown in a Streamlit dashboard.
+
+### What STRESS tests
+
+STRESS models a real API migration: the tool schema the model receives is current (v2), but the usage examples in its system prompt are still written for v1, like documentation nobody updated. The question is whether the model trusts the schema over the stale docs. This is option A of fix 2 in the build guide.
+
+The interface change renames one parameter per tool and changes nothing else:
+
+| Tool | v1 | v2 |
+| --- | --- | --- |
+| `get_invoice` | `invoice_no` | `invoice_number` |
+| `get_product_sales` | `stock_code` | `product_code` |
+| `get_customer_orders` | `customer_id` | `customer_number` |
+| `get_top_products` | `k` | `limit` |
+
+The v2 schemas are generated from v1 by renaming fields, and a test checks that the two JSON Schemas differ only in those names. Conditions differ only where intended: BASELINE and STRESS differ only in the interface version; STRESS and RECOVERY differ only in the retry budget. The system prompt is the same text in all three. Tool results use neutral keys (`invoice`, `product`, `customer`), so the stale examples are the only place the old names appear.
 
 ## Setup
 
@@ -74,6 +89,23 @@ configs/          pilot.toml (dev set), full.toml (final run)
 results/final/    the recorded 600-trial run
 tests/            pytest suite; all model calls mocked
 ```
+
+### Contracts between the two halves
+
+These files fix the interfaces between Person A's half (data, tasks, scoring) and Person B's half (agent loop, experiments, app). Change them only in a pull request the other person approves.
+
+| Contract | File | Producer → consumer |
+| --- | --- | --- |
+| Clean data schema | `src/arl/data/schema.py` | A → B |
+| Query functions and result shapes | `src/arl/data/queries.py` | A → B |
+| Task record | `src/arl/data/tasks.py` | A → B |
+| Model interface | `src/arl/models/base.py` | B → A |
+| Tool versions and renames | `src/arl/agents/tools.py` | B → A |
+| System prompt and `ANSWER:` line | `src/arl/agents/prompts.py` | B → A |
+| Trace and score records | `src/arl/storage/schema.py` | B → A |
+| Failure labels | `src/arl/evaluation/labels.py` | A → B |
+
+The runner saves raw traces with no score. `scripts/score_run.py` reads them and writes `scores.jsonl` next to them, so a grader fix never needs new model calls. `tests/fixtures/` holds a sample of each: `retail_sample.csv`, `tasks_sample.jsonl`, `tool_results_sample.json` and (soon) `traces_sample.jsonl`.
 
 ## Results
 

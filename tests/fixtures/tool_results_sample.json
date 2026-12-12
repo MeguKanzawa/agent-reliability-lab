@@ -1,0 +1,174 @@
+[
+  {
+    "tool": "get_invoice",
+    "args": {
+      "invoice_no": "559790"
+    },
+    "result": {
+      "invoice": "559790",
+      "date": "2011-07-12 12:19",
+      "customer": "14548",
+      "country": "United Kingdom",
+      "lines": [
+        {
+          "product": "21733",
+          "description": "RED HANGING HEART T-LIGHT HOLDER",
+          "quantity": 32,
+          "unit_price": 2.55,
+          "revenue": 81.6
+        },
+        {
+          "product": "85123A",
+          "description": "WHITE HANGING HEART T-LIGHT HOLDER",
+          "quantity": 96,
+          "unit_price": 2.55,
+          "revenue": 244.8
+        }
+      ],
+      "total_revenue": 326.4
+    }
+  },
+  {
+    "tool": "get_invoice",
+    "args": {
+      "invoice_no": "567855"
+    },
+    "result": {
+      "invoice": "567855",
+      "date": "2011-09-22 13:38",
+      "customer": "13220",
+      "country": "United Kingdom",
+      "lines": [
+        {
+          "product": "16169E",
+          "description": "WRAP 50'S  CHRISTMAS",
+          "quantity": 25,
+          "unit_price": 0.42,
+          "revenue": 10.5
+        },
+        {
+          "product": "21497",
+          "description": "FANCY FONTS BIRTHDAY WRAP",
+          "quantity": 25,
+          "unit_price": 0.42,
+          "revenue": 10.5
+        },
+        {
+          "product": "22485",
+          "description": "SET OF 2 WOODEN MARKET CRATES",
+          "quantity": 4,
+          "unit_price": 12.75,
+          "revenue": 51.0
+        },
+        {
+          "product": "23202",
+          "description": "JUMBO BAG VINTAGE LEAF",
+          "quantity": 10,
+          "unit_price": 2.08,
+          "revenue": 20.8
+        }
+      ],
+      "total_revenue": 92.8
+    }
+  },
+  {
+    "tool": "get_product_sales",
+    "args": {
+      "stock_code": "22090",
+      "month": "2011-05"
+    },
+    "result": {
+      "product": "22090",
+      "description": "PAPER BUNTING RETROSPOT",
+      "month": "2011-05",
+      "units_sold": 70,
+      "revenue": 190.5
+    }
+  },
+  {
+    "tool": "get_product_sales",
+    "args": {
+      "stock_code": "22090",
+      "month": "2011-06"
+    },
+    "result": {
+      "product": "22090",
+      "description": "PAPER BUNTING RETROSPOT",
+      "month": "2011-06",
+      "units_sold": 0,
+      "revenue": 0.0
+    }
+  },
+  {
+    "tool": "get_customer_orders",
+    "args": {
+      "customer_id": "14298"
+    },
+    "result": {
+      "customer": "14298",
+      "country": "United Kingdom",
+      "invoices": 1,
+      "total_spend": 214.94
+    }
+  },
+  {
+    "tool": "get_customer_orders",
+    "args": {
+      "customer_id": "13220"
+    },
+    "result": {
+      "customer": "13220",
+      "country": "United Kingdom",
+      "invoices": 1,
+      "total_spend": 92.8
+    }
+  },
+  {
+    "tool": "get_top_products",
+    "args": {
+      "month": "2011-10",
+      "k": 3
+    },
+    "result": {
+      "month": "2011-10",
+      "products": [
+        {
+          "rank": 1,
+          "product": "47566",
+          "description": "PARTY BUNTING",
+          "revenue": 69.3
+        },
+        {
+          "rank": 2,
+          "product": "47590B",
+          "description": "PINK HAPPY BIRTHDAY BUNTING",
+          "revenue": 49.05
+        },
+        {
+          "rank": 3,
+          "product": "22776",
+          "description": "SWEETHEART 3 TIER CAKE STAND",
+          "revenue": 9.95
+        }
+      ]
+    }
+  },
+  {
+    "tool": "get_top_products",
+    "args": {
+      "month": "2011-09",
+      "k": 1
+    },
+    "result": {
+      "month": "2011-09",
+      "products": [
+        {
+          "rank": 1,
+          "product": "22086",
+          "description": "PAPER CHAIN KIT 50'S CHRISTMAS",
+          "revenue": 102.0
+        }
+      ]
+    }
+  }
+]
