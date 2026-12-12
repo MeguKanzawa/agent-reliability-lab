@@ -1,6 +1,6 @@
 """The 4 tool behaviours, as plain pandas functions on the clean DataFrame.
 
-Day-1 contract. The signatures and result shapes below are fixed. 
+Day-1 contract. The signatures and result shapes below are fixed.
 The reference solver and task generator call them directly, so the ground truth and the
 tools can never disagree.
 
