@@ -68,7 +68,15 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     catalog = load_models(args.models_file)
-    adapters = {model: build_adapter(model, catalog[model]) for model in models}
+    adapters = {}
+    for model in models:
+        try:
+            adapters[model] = build_adapter(model, catalog[model])
+        except RuntimeError as err:  # its adapter module is not written yet
+            others = " ".join(f"--model {m}" for m in models if m != model)
+            hint = f" To run the other models now, add: {others}" if others else ""
+            print(f"Cannot run {model}: {err}.{hint}")
+            return 1
     controller = ExperimentController(config, tasks, adapters, handlers_for(config), repository)
     summary = controller.run(models, limit=args.limit)
     print(summary)

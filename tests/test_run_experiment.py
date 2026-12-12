@@ -74,6 +74,22 @@ def test_a_server_outage_stops_the_run_with_exit_code_1(script, monkeypatch, tmp
     assert len(ResultsRepository(out_dir).load_traces()) == 3
 
 
+def test_a_model_whose_adapter_is_not_written_is_explained(script, monkeypatch, tmp_path, capsys):
+    def build(name, settings):
+        if name == "gpt-6-luna":
+            raise RuntimeError("arl.models.openai_adapter does not exist yet (Person A writes it)")
+        return Answers(name, "id")
+
+    monkeypatch.setattr(script, "build_adapter", build)
+    assert script.main([SAMPLE, "--output-dir", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert "Cannot run gpt-6-luna: arl.models.openai_adapter does not exist yet" in out
+    assert "add: --model qwen3.5-4b" in out
+    assert not ResultsRepository(tmp_path).trace_files()  # nothing ran
+    assert script.main([SAMPLE, "--model", "gpt-6-luna", "--output-dir", str(tmp_path)]) == 1
+    assert "add:" not in capsys.readouterr().out  # no other model to suggest
+
+
 def test_missing_tasks_file_is_explained(script, tmp_path, capsys):
     config = tmp_path / "run.toml"
     config.write_text(
