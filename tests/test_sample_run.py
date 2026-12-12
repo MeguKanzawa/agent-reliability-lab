@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import importlib.util
+import sys
 from pathlib import Path
 
 import pandas as pd
@@ -70,8 +71,13 @@ def generator():
     path = PROJECT_ROOT / "scripts" / "make_sample_traces.py"
     spec = importlib.util.spec_from_file_location("make_sample_traces", path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    # Python 3.12's @dataclass looks the module up in sys.modules, so register it first.
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+        yield module
+    finally:
+        del sys.modules[spec.name]
 
 
 def test_fixture_matches_what_the_generator_writes(generator, tmp_path):
