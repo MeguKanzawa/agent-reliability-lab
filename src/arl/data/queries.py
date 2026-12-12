@@ -11,8 +11,10 @@ Every function follows these rules:
   sent to the model as JSON. Money is rounded to 2 decimals.
 - Result keys never repeat a tool parameter name (no "invoice_no", "stock_code",
   "customer_id" or "k"), so tool results give no hint about either interface version.
-- An ID that matches nothing raises LookupError with a short message. The registry turns that
-  into {"error": "not_found", "message": ...} for the model; it is not an invalid call.
+- An ID that matches nothing raises LookupError with a short message, such as
+  "invoice 123456 not found". The registry turns that into {"error": "not_found",
+  "message": ...} for the model; it is not an invalid call. Like result keys, the message
+  must not name a parameter.
 
 tests/fixtures/tool_results_sample.json holds the expected result of 8 calls on the cleaned
 retail_sample.csv. tests/test_contracts.py checks these functions against it once they exist.
