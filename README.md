@@ -105,7 +105,7 @@ These files fix the interfaces between Person A's half (data, tasks, scoring) an
 | Trace and score records | `src/arl/storage/schema.py` | B → A |
 | Failure labels | `src/arl/evaluation/labels.py` | A → B |
 
-The runner saves raw traces with no score. `scripts/score_run.py` reads them and writes `scores.jsonl` next to them, so a grader fix never needs new model calls. `tests/fixtures/` holds a sample of each: `retail_sample.csv`, `tasks_sample.jsonl`, `tool_results_sample.json` and (soon) `traces_sample.jsonl`.
+The runner saves raw traces with no score. `scripts/score_run.py` reads them and writes `scores.jsonl` next to them, so a grader fix never needs new model calls. `tests/fixtures/` holds a sample of each: `retail_sample.csv`, `tasks_sample.jsonl`, `tool_results_sample.json`, and `sample_run/`, a run folder with 30 scripted trials (5 tasks × 2 models × 3 conditions, covering every failure label) and the `scores.jsonl` that `score_run.py` should produce for them. `scripts/make_sample_traces.py` regenerates it.
 
 ## Results
 
