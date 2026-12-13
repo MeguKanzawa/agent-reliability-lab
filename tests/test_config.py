@@ -45,7 +45,7 @@ def write(tmp_path, text: str):
 def test_project_configs_load(name, n_tasks, repeats):
     config = load_config(CONFIGS / f"{name}.toml")
     assert (config.name, config.n_tasks, config.repeats) == (name, n_tasks, repeats)
-    assert config.models == ["qwen3.5-4b", "gpt-6-luna"]
+    assert config.models == ["qwen3.5-4b", "llama3.2-3b"]
     assert config.conditions == [Condition.BASELINE, Condition.STRESS, Condition.RECOVERY]
     assert config.tasks_file.is_absolute()
 
@@ -103,14 +103,13 @@ def test_broken_toml_names_the_file(tmp_path):
 
 def test_model_catalog_loads():
     catalog = load_models()
-    qwen, gpt = catalog["qwen3.5-4b"], catalog["gpt-6-luna"]
+    qwen, llama = catalog["qwen3.5-4b"], catalog["llama3.2-3b"]
     assert (qwen.adapter, qwen.usd_per_mtok, qwen.options) == (
         "qwen",
         None,
         {"enable_thinking": False},
     )
-    assert gpt.adapter == "openai"
-    assert gpt.usd_per_mtok == (0.10, 0.50)
+    assert (llama.adapter, llama.usd_per_mtok, llama.options) == ("llama", None, {})
 
 
 def test_bad_catalog_entry_is_an_error(tmp_path):
@@ -164,9 +163,9 @@ def test_build_adapter_leaves_unset_variables_as_none(fake_module):
 
 
 def test_build_adapter_explains_a_missing_adapter_module(monkeypatch):
-    monkeypatch.setitem(config_module.ADAPTERS, "openai", ("arl.models.nope", "X", "Person A"))
+    monkeypatch.setitem(config_module.ADAPTERS, "llama", ("arl.models.nope", "X", "Person A"))
     with pytest.raises(RuntimeError, match="does not exist yet \\(Person A writes it\\)"):
-        build_adapter("gpt", ModelSettings(adapter="openai", model_id="m"), env={})
+        build_adapter("llama", ModelSettings(adapter="llama", model_id="m"), env={})
 
 
 def test_build_adapter_reraises_a_missing_dependency(monkeypatch):

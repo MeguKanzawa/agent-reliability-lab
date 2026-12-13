@@ -1,0 +1,28 @@
+{
+  "id": "chatcmpl-5",
+  "object": "chat.completion",
+  "created": 1765454400,
+  "model": "meta-llama/Llama-3.2-3B-Instruct",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "reasoning_content": null,
+        "content": "<|python_tag|>get_invoice(invoice_number=\"559790\")",
+        "tool_calls": []
+      },
+      "logprobs": null,
+      "finish_reason": "stop",
+      "stop_reason": null
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 905,
+    "completion_tokens": 15,
+    "total_tokens": 920,
+    "prompt_tokens_details": null
+  },
+  "prompt_logprobs": null,
+  "kv_transfer_params": null
+}

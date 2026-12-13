@@ -186,7 +186,7 @@ def test_score_a_run_folder_end_to_end(tmp_path):
         calls=[STALE_INVOICE],
         stop="invalid_call",
     )
-    write_run(run_dir, "gpt-6-luna.jsonl", [ok])
+    write_run(run_dir, "llama3.2-3b.jsonl", [ok])
     write_run(run_dir, "qwen3.5-4b.jsonl", [failed])
 
     traces = scoring.read_traces(scoring.trace_files(run_dir))
@@ -196,7 +196,7 @@ def test_score_a_run_folder_end_to_end(tmp_path):
     assert path.name == "scores.jsonl"
     assert scoring.read_scores(run_dir) == scores
     assert scoring.trace_files(run_dir) == [
-        run_dir / "gpt-6-luna.jsonl",
+        run_dir / "llama3.2-3b.jsonl",
         run_dir / "qwen3.5-4b.jsonl",
     ]
     assert scoring.summarize(scores) == {"success": 1, "INVALID_ARGS": 1}

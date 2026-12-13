@@ -299,11 +299,11 @@ def test_run_one_task_live(app, monkeypatch):
 
 def test_a_failed_live_run_shows_the_error(app, monkeypatch):
     def missing(name, settings):
-        raise RuntimeError("arl.models.openai_adapter does not exist yet")
+        raise RuntimeError("arl.models.llama_adapter does not exist yet")
 
     monkeypatch.setattr(views, "build_adapter", missing)
     app.run()
-    app.selectbox(key="live_model").set_value("gpt-6-luna").run()
+    app.selectbox(key="live_model").set_value("llama3.2-3b").run()
     app.button(key="live_run").click().run()
     assert "does not exist yet" in app.tabs[0].error[0].value
 

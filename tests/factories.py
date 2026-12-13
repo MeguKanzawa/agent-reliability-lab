@@ -21,7 +21,7 @@ def make_trace(
     stop: str = "answered",
     final_answer: str | None = None,
     condition: str = "baseline",
-    model: str = "gpt-6-luna",
+    model: str = "llama3.2-3b",
     run: str = "pilot",
     repeat: int = 0,
     attempt: int = 1,

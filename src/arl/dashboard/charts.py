@@ -56,7 +56,7 @@ DARK = {
 }
 FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif'
 
-KNOWN_MODELS = ("gpt-6-luna", "qwen3.5-4b")  # slots 1 and 2, in every chart
+KNOWN_MODELS = ("llama3.2-3b", "qwen3.5-4b")  # slots 1 and 2, in every chart
 CONDITIONS = [str(c) for c in Condition]  # baseline, stress, recovery: the experiment's order
 CONDITION_NAMES = {"baseline": "Baseline", "stress": "Stress", "recovery": "Recovery"}
 CONDITION_SYMBOLS = {"baseline": "circle", "stress": "square", "recovery": "diamond"}
@@ -90,17 +90,20 @@ def _theme(dark: bool) -> dict:
 
 
 def model_colors(models: Iterable[str], dark: bool = False) -> dict[str, str]:
-    """A fixed color per model: known models first, then the rest by name.
+    """A fixed color per model: each known model owns its slot, the rest follow by name.
 
-    Build it from ALL models in the data, before filtering, so a filter never repaints the
-    models that remain.
+    A known model keeps its color even when the other is missing from the data, so Qwen is
+    the same color in every run and chart. Build it from ALL models in the data, before
+    filtering, so a filter never repaints the models that remain.
     """
     names = set(models)
-    ordered = [m for m in KNOWN_MODELS if m in names] + sorted(names - set(KNOWN_MODELS))
+    known = {m: i for i, m in enumerate(KNOWN_MODELS) if m in names}
+    others = sorted(names - set(KNOWN_MODELS))
     palette = _theme(dark)["series"]
-    if len(ordered) > len(palette):
-        raise ValueError(f"{len(ordered)} models, but only {len(palette)} distinct colors")
-    return {model: palette[i] for i, model in enumerate(ordered)}
+    if len(KNOWN_MODELS) + len(others) > len(palette):
+        raise ValueError(f"{len(names)} models, but only {len(palette)} distinct colors")
+    slots = {**known, **{m: len(KNOWN_MODELS) + i for i, m in enumerate(others)}}
+    return {model: palette[slot] for model, slot in slots.items()}
 
 
 def failure_colors(dark: bool = False) -> dict[str, str]:
