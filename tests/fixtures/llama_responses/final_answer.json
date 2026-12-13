@@ -1,0 +1,28 @@
+{
+  "id": "chatcmpl-4",
+  "object": "chat.completion",
+  "created": 1765454400,
+  "model": "meta-llama/Llama-3.2-3B-Instruct",
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "reasoning_content": null,
+        "content": "Invoice 559790 totals 326.40.\nANSWER: 326.40",
+        "tool_calls": []
+      },
+      "logprobs": null,
+      "finish_reason": "stop",
+      "stop_reason": null
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 1010,
+    "completion_tokens": 17,
+    "total_tokens": 1027,
+    "prompt_tokens_details": null
+  },
+  "prompt_logprobs": null,
+  "kv_transfer_params": null
+}

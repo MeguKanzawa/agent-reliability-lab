@@ -20,7 +20,7 @@ from arl.evaluation.classifier import score_trial
 from arl.evaluation.scoring import write_scores
 
 FIXTURES = Path(__file__).parent / "fixtures"
-GPT, QWEN = "gpt-6-luna", "qwen3.5-4b"
+LLAMA, QWEN = "llama3.2-3b", "qwen3.5-4b"
 
 
 def trial(model, condition, template, success, label=None, tokens=100, cost=0.01):
@@ -42,7 +42,8 @@ def trial(model, condition, template, success, label=None, tokens=100, cost=0.01
 
 
 ROWS: list[dict] = []
-for model, cost in ((GPT, 0.01), (QWEN, None)):
+# Made-up rows. LLAMA gets a dollar cost (the real one has none) so the USD path is tested.
+for model, cost in ((LLAMA, 0.01), (QWEN, None)):
     for template in ("invoice_total", "top_products"):
         ROWS.append(trial(model, "baseline", template, True, cost=cost))
         ROWS.append(trial(model, "baseline", template, True, cost=cost))
@@ -62,12 +63,19 @@ def bars(fig: go.Figure, name: str) -> go.Bar:
 
 
 def test_known_models_take_the_first_two_slots():
-    colors = charts.model_colors([QWEN, "zeta", GPT])
-    assert colors == {GPT: "#257de0", QWEN: "#f47230", "zeta": "#00b894"}
+    colors = charts.model_colors([QWEN, "zeta", LLAMA])
+    assert colors == {LLAMA: "#257de0", QWEN: "#f47230", "zeta": "#00b894"}
+
+
+def test_a_known_model_keeps_its_slot_when_the_other_is_missing():
+    # e.g. a run with Qwen and an older model name: Qwen stays orange, the other takes slot 3
+    colors = charts.model_colors([QWEN, "gpt-6-luna"])
+    assert colors == {QWEN: "#f47230", "gpt-6-luna": "#00b894"}
+    assert charts.model_colors([f"m{i}" for i in range(5)])["m4"] == charts.LIGHT["series"][6]
 
 
 def test_dark_mode_uses_the_dark_steps():
-    assert charts.model_colors([GPT], dark=True)[GPT] == "#338ced"
+    assert charts.model_colors([LLAMA], dark=True)[LLAMA] == "#338ced"
 
 
 def test_too_many_models_for_the_palette_raise():
@@ -86,12 +94,12 @@ def test_filtering_never_repaints_a_model():
 
 def test_success_chart_draws_rates_and_ci_from_metrics():
     fig = charts.success_chart(DF)
-    gpt = bars(fig, GPT)
-    assert list(gpt.x) == ["Baseline", "Stress", "Recovery"]
-    assert list(gpt.y) == [1.0, 0.5, 0.5]
+    llama = bars(fig, LLAMA)
+    assert list(llama.x) == ["Baseline", "Stress", "Recovery"]
+    assert list(llama.y) == [1.0, 0.5, 0.5]
     low, high = metrics.wilson_interval(2, 4)
-    assert gpt.error_y.arrayminus[1] == pytest.approx(0.5 - low)
-    assert gpt.error_y.array[1] == pytest.approx(high - 0.5)
+    assert llama.error_y.arrayminus[1] == pytest.approx(0.5 - low)
+    assert llama.error_y.array[1] == pytest.approx(high - 0.5)
 
 
 def test_success_chart_excludes_infra_from_the_rate():
@@ -124,11 +132,11 @@ def test_failure_chart_stacks_counts_in_fixed_label_order():
     ]
     assert fig.layout.barmode == "stack"
     invalid = bars(fig, "Invalid arguments")
-    assert list(invalid.y) == [0, 2, 0, 0, 2, 0]  # gpt b/s/r, then qwen b/s/r
+    assert list(invalid.y) == [0, 2, 0, 0, 2, 0]  # llama b/s/r, then qwen b/s/r
 
 
 def test_failure_chart_with_one_model_uses_a_plain_condition_axis():
-    fig = charts.failure_chart(DF, models=[GPT])
+    fig = charts.failure_chart(DF, models=[LLAMA])
     assert list(bars(fig, "Misread result").x) == ["Baseline", "Stress", "Recovery"]
     assert list(bars(fig, "Misread result").y) == [0, 0, 2]
 
@@ -150,7 +158,7 @@ def test_failure_chart_filters_by_label_and_handles_nothing_left():
 
 
 def test_heatmap_puts_templates_in_rows_and_conditions_in_columns():
-    heat = charts.template_heatmap(DF, models=[GPT]).data[0]
+    heat = charts.template_heatmap(DF, models=[LLAMA]).data[0]
     assert list(heat.x) == ["Baseline", "Stress", "Recovery"]
     assert list(heat.y)[:2] == ["Invoice total", "Product units"]
     z = pd.DataFrame(heat.z, index=heat.y, columns=heat.x)
@@ -160,7 +168,7 @@ def test_heatmap_puts_templates_in_rows_and_conditions_in_columns():
 
 
 def test_heatmap_labels_every_cell_and_marks_empty_ones():
-    fig = charts.template_heatmap(DF, models=[GPT])
+    fig = charts.template_heatmap(DF, models=[LLAMA])
     texts = [a.text for a in fig.layout.annotations]
     assert len(texts) == 5 * 3
     assert texts.count("–") == 3 * 3  # 3 templates without trials
@@ -168,10 +176,10 @@ def test_heatmap_labels_every_cell_and_marks_empty_ones():
 
 
 def test_heatmap_text_contrasts_with_its_cell():
-    fig = charts.template_heatmap(DF, models=[GPT])
+    fig = charts.template_heatmap(DF, models=[LLAMA])
     full, half = fig.layout.annotations[0], fig.layout.annotations[1]
     assert full.font.color == "#ffffff"  # 100%: darkest blue
-    dark = charts.template_heatmap(DF, models=[GPT], dark=True)
+    dark = charts.template_heatmap(DF, models=[LLAMA], dark=True)
     assert dark.layout.annotations[0].font.color == "#191919"  # 100%: lightest in dark mode
     assert half.font.color == "#ffffff"
 
@@ -185,18 +193,18 @@ def test_heatmap_on_an_empty_selection_shows_a_message():
 
 def test_cost_scatter_places_points_by_tokens_and_rate():
     fig = charts.cost_scatter(DF)
-    gpt = next(t for t in fig.data if t.name == GPT)
-    assert list(gpt.text) == ["Baseline", "Stress", "Recovery"]
-    assert list(gpt.x) == [100, 110, 300]
-    assert list(gpt.y) == [1.0, 0.5, 0.5]
-    assert list(gpt.marker.symbol) == ["circle", "square", "diamond"]
+    llama = next(t for t in fig.data if t.name == LLAMA)
+    assert list(llama.text) == ["Baseline", "Stress", "Recovery"]
+    assert list(llama.x) == [100, 110, 300]
+    assert list(llama.y) == [1.0, 0.5, 0.5]
+    assert list(llama.marker.symbol) == ["circle", "square", "diamond"]
     # The x axis leaves room for the label right of the furthest point.
     assert fig.layout.xaxis.range[1] > max(max(t.x) for t in fig.data)
 
 
 def test_cost_scatter_in_dollars_drops_models_without_a_price():
     fig = charts.cost_scatter(DF, measure="usd")
-    assert [t.name for t in fig.data] == [GPT]
+    assert [t.name for t in fig.data] == [LLAMA]
     assert list(fig.data[0].x) == pytest.approx([0.01, 0.01, 0.01])
     only_qwen = charts.cost_scatter(DF, models=[QWEN], measure="usd")
     assert only_qwen.layout.title.subtitle.text == "No model in this selection has a dollar price"
@@ -293,7 +301,7 @@ def test_load_run_builds_the_trials_frame(tmp_path):
     trace = make_trace(task.task_id, final_answer="ANSWER: 326.40")
     run_dir = tmp_path / "run"
     run_dir.mkdir()
-    (run_dir / "gpt-6-luna.jsonl").write_text(trace.to_json_line() + "\n")
+    (run_dir / "llama3.2-3b.jsonl").write_text(trace.to_json_line() + "\n")
     write_scores([score_trial(trace, task)], run_dir)
 
     frame = metrics.load_run(run_dir, configs)

@@ -1,7 +1,7 @@
 """Run an experiment config. Resumable: saved trials are skipped.
 
     uv run python scripts/run_experiment.py configs/pilot.toml --model qwen3.5-4b
-    uv run python scripts/run_experiment.py configs/full.toml --model gpt-6-luna --limit 10
+    uv run python scripts/run_experiment.py configs/full.toml --model llama3.2-3b --limit 10
     uv run python scripts/run_experiment.py configs/full.toml --dry-run
 
 Each person runs only their own model (--model), which writes its own file

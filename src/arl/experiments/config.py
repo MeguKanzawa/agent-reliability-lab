@@ -81,7 +81,7 @@ class ModelSettings(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    adapter: Literal["qwen", "openai"]
+    adapter: Literal["qwen", "llama"]
     model_id: str
     base_url_env: str | None = None  # environment variable holding the server URL
     api_key_env: str | None = None  # environment variable holding the API key
@@ -103,7 +103,7 @@ def load_models(path: str | Path = MODELS_FILE) -> dict[str, ModelSettings]:
 # adapter kind -> (module, class, owner)
 ADAPTERS = {
     "qwen": ("arl.models.qwen_adapter", "QwenAdapter", "Person B"),
-    "openai": ("arl.models.openai_adapter", "OpenAIAdapter", "Person A"),
+    "llama": ("arl.models.llama_adapter", "LlamaAdapter", "Person A"),
 }
 
 
