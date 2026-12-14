@@ -22,13 +22,36 @@ from google.colab import userdata
 os.environ["HF_TOKEN"] = userdata.get("HF_TOKEN")
 ```
 
+Cells 2a to 2d install everything. Run them one at a time: each prints its progress, and 2b is
+the slow one (vLLM brings its own PyTorch and CUDA libraries, several GB; expect several
+minutes).
+
 ```bash
-# Cell 2: vLLM, the repo and the project
-!pip install -q vllm==0.35.0
-!git clone https://github.com/MeguKanzawa/agent-reliability-lab
-%cd agent-reliability-lab
+# Cell 2a: uv, a fast installer (as root, Colab puts it in /usr/local/bin, on the PATH)
 !curl -LsSf https://astral.sh/uv/install.sh | sh
-!~/.local/bin/uv sync && ~/.local/bin/uv run python scripts/download_data.py
+```
+
+```bash
+# Cell 2b: vLLM into Colab's Python (the slow step)
+!uv pip install --system vllm==0.35.0
+```
+
+```bash
+# Cell 2c: did it work? Should print 0.35.0
+!python -c "import vllm; print(vllm.__version__)"
+```
+
+Warnings in 2b about other Colab packages (such as torchvision) needing a different torch can
+be ignored: as long as 2c prints the version, vLLM works.
+
+```bash
+# Cell 2d: the repo (cloned once, updated after), the project's own environment and the data
+%cd /content
+![ -d agent-reliability-lab ] || git clone https://github.com/MeguKanzawa/agent-reliability-lab
+%cd /content/agent-reliability-lab
+!git pull
+!uv sync
+!uv run python scripts/download_data.py
 ```
 
 ```bash
@@ -41,7 +64,7 @@ Run `!tail -n 5 vllm.log` until it shows `Application startup complete`.
 ## 3. Check it with one call
 
 ```bash
-!LLAMA_BASE_URL=http://localhost:8001/v1 LLAMA_API_KEY=EMPTY ~/.local/bin/uv run python scripts/smoke_test.py --model llama3.2-3b --record /content/live_tool_call.json
+!LLAMA_BASE_URL=http://localhost:8001/v1 LLAMA_API_KEY=EMPTY uv run python scripts/smoke_test.py --model llama3.2-3b --record /content/live_tool_call.json
 ```
 
 It should print a parsed tool call, such as `tool call: get_invoice({"invoice_number": "..."})`. Download `/content/live_tool_call.json` from the Files panel and commit it as `tests/fixtures/llama_responses/live_tool_call.json`: `tests/test_llama_adapter.py` then also parses a real reply.
@@ -57,7 +80,7 @@ drive.mount("/content/drive")
 ```
 
 ```bash
-!LLAMA_BASE_URL=http://localhost:8001/v1 LLAMA_API_KEY=EMPTY ~/.local/bin/uv run python scripts/run_experiment.py configs/pilot.toml --model llama3.2-3b --output-dir /content/drive/MyDrive/arl/pilot
+!LLAMA_BASE_URL=http://localhost:8001/v1 LLAMA_API_KEY=EMPTY uv run python scripts/run_experiment.py configs/pilot.toml --model llama3.2-3b --output-dir /content/drive/MyDrive/arl/pilot
 ```
 
 If the session ends, start a new one, run cells 1 to 3 and the same command again: finished trials are skipped and INFRA trials run again. The full run is the same with `configs/full.toml` and `--output-dir /content/drive/MyDrive/arl/final`. When it is done, copy `llama3.2-3b.jsonl` into `results/final/` next to Qwen's file, then run `scripts/score_run.py results/final`.
@@ -84,6 +107,7 @@ Report them in the README's results section. `serve_llama.sh` sets them all and 
 
 | Symptom | Likely cause |
 | --- | --- |
+| Cell 2b runs for minutes with little output | Normal: it downloads several GB. The disk bar under Colab's RAM/Disk indicator (top right) should be rising. |
 | `401` or `403`, "gated repo" | Access is not approved yet, or cell 1 was not run in this session. |
 | `No Hugging Face token` | `HF_TOKEN` is not set: run cell 1. |
 | `Bfloat16 is only supported on GPUs with compute capability of at least 8.0` | `DTYPE` was overridden; the script's default `half` works on a T4. |
