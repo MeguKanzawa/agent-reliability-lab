@@ -1,0 +1,53 @@
+{
+  "run_name": "full",
+  "model": "llama3.2-3b",
+  "model_id": "meta-llama/Llama-3.2-3B-Instruct",
+  "adapter": "LlamaAdapter",
+  "usd_per_mtok": null,
+  "config": {
+    "name": "full",
+    "seed": 42,
+    "tasks_file": "data/tasks_final.jsonl",
+    "n_tasks": 100,
+    "repeats": 1,
+    "models": [
+      "qwen3.5-4b",
+      "llama3.2-3b"
+    ],
+    "conditions": [
+      "baseline",
+      "stress",
+      "recovery"
+    ],
+    "max_steps": 6,
+    "output_dir": "/content/drive/MyDrive/arl/final",
+    "data_file": "data/raw/Online Retail.xlsx",
+    "recorded_tools": null,
+    "stress_mode": "stale_docs",
+    "infra_retries": 2
+  },
+  "sessions": [
+    {
+      "started_at": "2026-12-15T01:32:21+00:00",
+      "code_version": "2bbf86e",
+      "trials_to_run": 300,
+      "python": "3.13.18",
+      "packages": {
+        "pandas": "3.1.2",
+        "pydantic": "2.14.4",
+        "openai": "3.66.0"
+      }
+    },
+    {
+      "started_at": "2026-12-15T01:37:28+00:00",
+      "code_version": "2bbf86e",
+      "trials_to_run": 300,
+      "python": "3.13.18",
+      "packages": {
+        "pandas": "3.1.2",
+        "pydantic": "2.14.4",
+        "openai": "3.66.0"
+      }
+    }
+  ]
+}
