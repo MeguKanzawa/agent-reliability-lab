@@ -32,6 +32,7 @@ def make_trace(
     latency_s: float = 1.0,
     cost_usd: float | None = 0.001,
     interface_version: str | None = None,
+    started_at: str = "2026-12-11T14:00:00+00:00",
 ) -> TraceRecord:
     version = interface_version or ("v1" if condition == "baseline" else "v2")
     return TraceRecord(
@@ -67,6 +68,6 @@ def make_trace(
         cost_usd=cost_usd,
         attempt=attempt,
         seed=7,
-        started_at="2026-12-11T14:00:00+00:00",
+        started_at=started_at,
         code_version="test",
     )

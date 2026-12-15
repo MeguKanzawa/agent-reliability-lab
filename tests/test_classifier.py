@@ -209,6 +209,25 @@ def test_only_the_latest_attempt_counts():
     assert kept == [second]
 
 
+def test_a_resumed_run_beats_an_earlier_infra_trace_with_more_attempts():
+    # Session 1: three infra errors, saved as attempt 3. Session 2 runs it again from attempt 1.
+    stale = make_trace(
+        TOTAL.task_id,
+        stop="infra_error",
+        infra_error="APIConnectionError",
+        attempt=3,
+        started_at="2026-12-15T01:32:27+00:00",
+    )
+    rerun = make_trace(
+        TOTAL.task_id,
+        final_answer="ANSWER: 326.40",
+        attempt=1,
+        started_at="2026-12-15T01:37:28+00:00",
+    )
+    assert scoring.latest_attempts([stale, rerun]) == [rerun]
+    assert scoring.latest_attempts([rerun, stale]) == [rerun]
+
+
 def test_the_same_attempt_twice_is_an_error():
     trace = make_trace(TOTAL.task_id)
     with pytest.raises(ValueError, match="appears twice"):
