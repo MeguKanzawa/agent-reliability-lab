@@ -55,11 +55,12 @@ be ignored: as long as 2c prints the version, vLLM works.
 ```
 
 ```bash
-# Cell 3: start the server in the background (the first start downloads about 6.5 GB)
-!nohup bash scripts/serve_llama.sh > vllm.log 2>&1 &
+# Cell 3: start the server in the background, unless one is already running
+# (the first start downloads about 6.5 GB)
+!pgrep -f "[e]ntrypoints.cli.main" > /dev/null && echo "Server already running" || (nohup bash scripts/serve_llama.sh > vllm.log 2>&1 &)
 ```
 
-Run `!tail -n 5 vllm.log` until it shows `Application startup complete`.
+Run `!tail -n 15 vllm.log` every minute or so until it shows `Application startup complete`. Start the server once per session: a second copy cannot get the GPU memory the first one holds.
 
 ## 3. Check it with one call
 
@@ -108,6 +109,7 @@ Report them in the README's results section. `serve_llama.sh` sets them all and 
 | Symptom | Likely cause |
 | --- | --- |
 | Cell 2b runs for minutes with little output | Normal: it downloads several GB. The disk bar under Colab's RAM/Disk indicator (top right) should be rising. |
+| `Engine core initialization failed` | Usually a second server was started while one was running. Stop them all with `!pkill -f "[e]ntrypoints.cli.main"`, check `!nvidia-smi` shows no processes, then run cell 3 once. Otherwise `!grep -n -i -E "error\|memory\|cuda" vllm.log` shows the root cause. |
 | `401` or `403`, "gated repo" | Access is not approved yet, or cell 1 was not run in this session. |
 | `No Hugging Face token` | `HF_TOKEN` is not set: run cell 1. |
 | `Bfloat16 is only supported on GPUs with compute capability of at least 8.0` | `DTYPE` was overridden; the script's default `half` works on a T4. |
