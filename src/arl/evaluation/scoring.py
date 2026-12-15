@@ -5,7 +5,7 @@ controller) and, after scoring, scores.jsonl. Scoring never changes a trace, so 
 re-run after a grader fix without calling any model.
 
 When the controller re-runs a trial after an infra error, the trial has several trace lines;
-only the latest attempt counts.
+only the newest one counts (latest_attempts says how newest is decided).
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ import logging
 import tomllib
 from collections import Counter
 from collections.abc import Iterable
+from datetime import datetime
 from pathlib import Path
 
 from arl.data.tasks import Task, load_tasks
@@ -46,15 +47,28 @@ def read_traces(paths: Iterable[Path]) -> list[TraceRecord]:
 
 
 def latest_attempts(traces: Iterable[TraceRecord]) -> list[TraceRecord]:
-    """One trace per trial: the one with the highest attempt number, sorted by trial_id."""
+    """One trace per trial: the newest one, sorted by trial_id.
+
+    Newest means the latest start time, then the highest attempt number. The start time
+    comes first because a resumed run runs every trial saved as INFRA again, and its
+    attempt count starts at 1 again: a trial that failed 3 times in one session and then
+    succeeded in the next has an attempt-3 INFRA trace and a newer attempt-1 trace.
+    """
     latest: dict[str, TraceRecord] = {}
     for trace in traces:
         kept = latest.get(trace.trial_id)
-        if kept is not None and kept.attempt == trace.attempt:
-            raise ValueError(f"{trace.trial_id}: attempt {trace.attempt} appears twice")
-        if kept is None or trace.attempt > kept.attempt:
+        if kept is not None and _newness(kept) == _newness(trace):
+            raise ValueError(
+                f"{trace.trial_id}: attempt {trace.attempt} started at {trace.started_at} "
+                "appears twice"
+            )
+        if kept is None or _newness(trace) > _newness(kept):
             latest[trace.trial_id] = trace
     return [latest[trial_id] for trial_id in sorted(latest)]
+
+
+def _newness(trace: TraceRecord) -> tuple[datetime, int]:
+    return datetime.fromisoformat(trace.started_at), trace.attempt
 
 
 def tasks_for_run(run_name: str, configs_dir: Path) -> list[Task]:
