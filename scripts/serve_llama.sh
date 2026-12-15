@@ -46,7 +46,15 @@ fi
 echo "Serving ${MODEL} @ ${REVISION:0:12} on port ${PORT}: vLLM ${VLLM_VERSION}, ${DTYPE}," \
   "max ${MAX_LEN} tokens, parser ${TOOL_PARSER}, template ${TEMPLATE}"
 
-exec vllm serve "${MODEL}" \
+# The `vllm` command is a shortcut for this module. Some installs (Colab's among them) have the
+# package without the command on the PATH, so fall back to running the module directly.
+if command -v vllm >/dev/null 2>&1; then
+  VLLM=(vllm)
+else
+  VLLM=("${PYTHON}" -m vllm.entrypoints.cli.main)
+fi
+
+exec "${VLLM[@]}" serve "${MODEL}" \
   --revision "${REVISION}" \
   --tokenizer-revision "${REVISION}" \
   --port "${PORT}" \
