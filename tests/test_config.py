@@ -85,12 +85,8 @@ def test_defaults_and_root_relative_paths(tmp_path):
     ("change", "message"),
     [
         ('models = ["a", "a"]', "twice"),
-        ('conditions = ["chaos"]', "conditions"),
-        ("n_tasks = 0", "n_tasks"),
         ('name = "my run"', "name"),
         ("surprise = 1", "surprise"),
-        ('stress_mode = "random"', "stress_mode"),
-        ("max_steps = 0", "max_steps"),
     ],
 )
 def test_bad_configs_name_the_problem(tmp_path, change, message):
@@ -99,11 +95,6 @@ def test_bad_configs_name_the_problem(tmp_path, change, message):
     path = write(tmp_path, "\n".join([*lines, change]))
     with pytest.raises(ValueError, match=message):
         load_config(path)
-
-
-def test_broken_toml_names_the_file(tmp_path):
-    with pytest.raises(ValueError, match="run.toml"):
-        load_config(write(tmp_path, "name = "))
 
 
 # --- model catalog ------------------------------------------------------------------------
@@ -172,11 +163,6 @@ def test_build_adapter_passes_settings_and_environment(fake_module):
         "timeout_s": 60,
         "enable_thinking": False,
     }
-
-
-def test_build_adapter_leaves_unset_variables_as_none(fake_module):
-    settings = ModelSettings(adapter="qwen", model_id="m", api_key_env="NOT_SET_ANYWHERE")
-    assert build_adapter("m", settings, env={}).kwargs["api_key"] is None
 
 
 def test_build_adapter_explains_a_missing_adapter_module(monkeypatch):

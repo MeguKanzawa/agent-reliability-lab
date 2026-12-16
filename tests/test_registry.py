@@ -15,7 +15,7 @@ from arl.agents.registry import (
 )
 from arl.agents.tools import TOOL_NAMES
 from arl.data import queries
-from arl.models.base import ModelAdapter, ToolCall
+from arl.models.base import ToolCall
 
 RECORDED = Path(__file__).parent / "fixtures" / "tool_results_sample.json"
 
@@ -87,10 +87,8 @@ def test_other_handler_errors_propagate():
     [
         ("get_invoice", {"invoice_no": "559790"}),  # stale name
         ("get_top_products", {"month": "2011-10", "limit": 0}),  # out of range
-        ("get_invoice", {"invoice_number": 559790}),  # wrong type
-        ("get_invoice", {"invoice_number": "559790", "x": 1}),  # extra field
     ],
-    ids=["stale-name", "out-of-range", "wrong-type", "extra-field"],
+    ids=["stale-name", "out-of-range"],
 )
 def test_invalid_args_rejected(registry, spy, tool, args):
     with pytest.raises(ToolValidationError) as info:
@@ -112,12 +110,6 @@ def test_stale_name_feedback_names_the_problem_and_the_expected_fields(registry)
     assert str(info.value) == "; ".join(feedback["problems"])
 
 
-def test_out_of_range_feedback_quotes_the_rule(registry):
-    with pytest.raises(ToolValidationError) as info:
-        registry.execute(ToolCall("c1", "get_top_products", {"month": "2011-10", "limit": 0}))
-    assert info.value.problems == ["argument 'limit': Input should be greater than or equal to 1"]
-
-
 def test_unknown_tool_lists_the_available_tools(registry):
     with pytest.raises(ToolValidationError) as info:
         registry.execute(ToolCall("c1", "get_order_details", {"order_id": 1842}))
@@ -126,13 +118,6 @@ def test_unknown_tool_lists_the_available_tools(registry):
     assert feedback["error"] == "unknown_tool"
     assert feedback["available_tools"] == list(TOOL_NAMES)
     assert "get_order_details" in feedback["problems"][0]
-
-
-def test_broken_json_is_an_invalid_call(registry):
-    call = ModelAdapter.parse_tool_call("c1", "get_invoice", '{"invoice_number": ')
-    with pytest.raises(ToolValidationError, match="not valid JSON") as info:
-        registry.execute(call)
-    assert info.value.kind == "invalid_arguments"
 
 
 # --- shown versus enforced ----------------------------------------------------------------

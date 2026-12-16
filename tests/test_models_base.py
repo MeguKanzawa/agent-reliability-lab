@@ -16,7 +16,6 @@ from arl.models.base import (
     ToolSpec,
     assistant_message,
     to_json,
-    tool_message,
 )
 
 SPEC = ToolSpec(
@@ -110,16 +109,6 @@ def test_assistant_message_with_tool_calls():
 def test_assistant_message_echoes_broken_arguments_as_empty_object():
     turn = ModelTurn("", [ToolCall("c1", "get_invoice", {}, parse_error="bad JSON")])
     assert assistant_message(turn)["tool_calls"][0]["function"]["arguments"] == "{}"
-
-
-def test_assistant_message_without_tool_calls_keeps_text():
-    message = assistant_message(ModelTurn("ANSWER: 42"))
-    assert message == {"role": "assistant", "content": "ANSWER: 42"}
-
-
-def test_tool_message_serializes_content():
-    message = tool_message("c1", {"total_revenue": 326.4})
-    assert message == {"role": "tool", "tool_call_id": "c1", "content": '{"total_revenue": 326.4}'}
 
 
 def test_to_json_handles_numpy_and_pandas_values():

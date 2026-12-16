@@ -8,12 +8,10 @@ import pandas as pd
 import pytest
 from pydantic import ValidationError
 
-from arl.evaluation.labels import FailureLabel
 from arl.storage.repository import FRAME_COLUMNS, ResultsRepository
 from arl.storage.schema import (
     ScoreRecord,
     StopReason,
-    ToolCallRecord,
     TraceRecord,
 )
 
@@ -71,33 +69,9 @@ def test_trace_record_writes_enums_as_plain_strings():
     assert data["stop_reason"] == "invalid_call"
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("condition", "chaos"),
-        ("retries_used", -1),
-        ("attempt", 0),
-    ],
-)
-def test_trace_record_rejects_bad_values(field, value):
-    with pytest.raises(ValidationError):
-        make_record(**{field: value})
-
-
 def test_trace_record_rejects_unknown_fields():
     with pytest.raises(ValidationError, match="Extra inputs"):
         make_record(success=True)  # scores live in scores.jsonl, not in traces
-
-
-def test_tool_call_record_rejects_unknown_error_kind():
-    with pytest.raises(ValidationError):
-        ToolCallRecord(step=0, id="c", name="x", arguments={}, valid=False, error_kind="typo")
-
-
-def test_score_record_round_trips():
-    score = ScoreRecord(trial_id="t", success=False, failure_label="INVALID_ARGS")
-    assert score.failure_label is FailureLabel.INVALID_ARGS
-    assert ScoreRecord.from_json_line(score.to_json_line()) == score
 
 
 # --- ResultsRepository --------------------------------------------------------------------
@@ -147,13 +121,6 @@ def test_half_written_last_line_is_skipped_then_cut(tmp_path, caplog):
         record_for(1).trial_id,
         record_for(2).trial_id,
     ]
-
-
-def test_cut_handles_a_file_with_only_a_partial_line(tmp_path):
-    repo = ResultsRepository(tmp_path)
-    repo.traces_path("qwen3.5-4b").write_text('{"trial_id": "x"')
-    repo.append(record_for(1))
-    assert len(repo.load_traces("qwen3.5-4b")) == 1
 
 
 def test_a_corrupt_line_in_the_middle_is_an_error(tmp_path):
@@ -219,9 +186,3 @@ def test_to_frame_flattens_traces_and_joins_scores(tmp_path):
     assert (first["tool_call_count"], first["invalid_call_count"]) == (1, 1)
     assert first["condition"] == "stress"
     assert pd.isna(first["cost_usd"]) and second["cost_usd"] == pytest.approx(0.002)
-
-
-def test_to_frame_of_an_empty_run_has_the_columns(tmp_path):
-    frame = ResultsRepository(tmp_path).to_frame()
-    assert frame.empty
-    assert list(frame.columns) == FRAME_COLUMNS

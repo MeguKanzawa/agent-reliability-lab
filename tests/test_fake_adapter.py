@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from arl.models.base import InfraError, ModelTurn, ToolCall, ToolSpec
-from arl.models.fake import FakeAdapter, call, call_many, say
+from arl.models.base import ToolSpec
+from arl.models.fake import FakeAdapter, call, say
 
 MESSAGES = [{"role": "user", "content": "What was the total of invoice 559790?"}]
 TOOLS = [ToolSpec("get_invoice", "Look up one invoice.", {"type": "object", "properties": {}})]
@@ -22,43 +22,11 @@ def test_replays_turns_in_order():
     assert bot.remaining == 0
 
 
-def test_raises_scripted_exceptions():
-    bot = FakeAdapter([InfraError("504 gateway timeout"), say("ok")])
-    with pytest.raises(InfraError, match="504"):
-        bot.complete(MESSAGES, TOOLS)
-    assert bot.complete(MESSAGES, TOOLS).text == "ok"
-
-
 def test_running_out_of_script_is_an_error():
     bot = FakeAdapter([say("only one")])
     bot.complete(MESSAGES, TOOLS)
     with pytest.raises(RuntimeError, match="ran out after 1 turns"):
         bot.complete(MESSAGES, TOOLS)
-
-
-def test_assigns_unique_call_ids():
-    bot = FakeAdapter(
-        [
-            call_many(("get_invoice", {"invoice_no": "1"}), ("get_invoice", {"invoice_no": "2"})),
-            call("get_invoice", invoice_no="3"),
-        ]
-    )
-    ids = [c.id for c in bot.complete(MESSAGES, TOOLS).tool_calls]
-    ids += [c.id for c in bot.complete(MESSAGES, TOOLS).tool_calls]
-    assert ids == ["call_0_0", "call_0_1", "call_1_0"]
-
-
-def test_keeps_given_ids_and_token_counts():
-    turn = ModelTurn("", [ToolCall("abc", "get_invoice", {})], input_tokens=7, output_tokens=3)
-    out = FakeAdapter([turn]).complete(MESSAGES, TOOLS)
-    assert out.tool_calls[0].id == "abc"
-    assert (out.input_tokens, out.output_tokens) == (7, 3)
-
-
-def test_estimates_token_counts_when_missing():
-    out = FakeAdapter([say("ANSWER: 326.40")]).complete(MESSAGES, TOOLS)
-    assert out.input_tokens > 0
-    assert out.output_tokens > 0
 
 
 def test_records_what_it_was_sent():

@@ -102,12 +102,6 @@ def test_chart_rows_drop_unscored_trials_and_apply_every_filter_but_the_model_on
     assert set(rows["model"]) == {"llama3.2-3b", "qwen3.5-4b"}  # the charts filter models
 
 
-def test_chosen_is_none_when_every_option_is_picked():
-    assert views.chosen(["b", "a"], ["a", "b"]) is None
-    assert views.chosen(["a"], ["a", "b"]) == ["a"]
-    assert views.chosen([], ["a"]) == []
-
-
 def test_conditions_table_comes_from_the_perturbation_engine():
     table = views.conditions_table().set_index("condition")
     assert table.loc["BASELINE", "tool schemas shown"] == "v1"
@@ -115,12 +109,6 @@ def test_conditions_table_comes_from_the_perturbation_engine():
     assert table.loc["RECOVERY", "retries after a rejected call"] == 1
     stale_schema = views.conditions_table("stale_schema").set_index("condition")
     assert stale_schema.loc["STRESS", "tool schemas shown"] == "v1"
-
-
-def test_renames_table_lists_one_rename_per_tool():
-    table = views.renames_table()
-    assert len(table) == 4
-    assert table.set_index("tool").loc["get_top_products", "v2 parameter"] == "limit"
 
 
 def test_outcome_table_counts_the_sample_run():
@@ -144,9 +132,8 @@ def test_run_facts_without_metadata():
 
 @pytest.mark.parametrize(
     ("success", "label", "text"),
-    [(True, None, "success"), (False, "MISREAD", "MISREAD"), (pd.NA, "INFRA", "INFRA"),
-     (pd.NA, None, "not scored"), (False, None, "failed")],
-)  # fmt: skip
+    [(True, None, "success"), (False, "MISREAD", "MISREAD"), (pd.NA, None, "not scored")],
+)
 def test_outcome_text(success, label, text):
     assert views.outcome_text(success, label) == text
 

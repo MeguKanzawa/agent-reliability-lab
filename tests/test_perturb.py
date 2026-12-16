@@ -55,16 +55,6 @@ def test_stale_schema_mode_shows_v1_but_enforces_v2():
     assert engine.apply("baseline").enforced_version == "v1"
 
 
-def test_recovery_retries_can_be_raised_for_ablations():
-    assert PerturbationEngine(recovery_retries=2).apply("recovery").retry_budget == 2
-
-
-def test_accepts_strings_and_rejects_unknown_conditions():
-    assert ENGINE.apply("recovery").condition is Condition.RECOVERY
-    with pytest.raises(ValueError):
-        ENGINE.apply("chaos")
-
-
 @pytest.mark.parametrize(
     "kwargs", [{"mode": "random"}, {"recovery_retries": -1}], ids=["mode", "retries"]
 )

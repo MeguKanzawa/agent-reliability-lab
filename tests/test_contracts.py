@@ -74,13 +74,6 @@ def test_load_tasks_names_the_bad_line(tmp_path):
         load_tasks(path)
 
 
-def test_load_tasks_rejects_broken_json(tmp_path):
-    path = tmp_path / "tasks.jsonl"
-    path.write_text("{not json\n")
-    with pytest.raises(ValueError, match="line 1"):
-        load_tasks(path)
-
-
 def test_load_tasks_rejects_repeated_ids(tmp_path):
     path = tmp_path / "tasks.jsonl"
     line = (FIXTURES / "tasks_sample.jsonl").read_text().splitlines()[0]

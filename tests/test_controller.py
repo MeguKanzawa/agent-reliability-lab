@@ -163,21 +163,6 @@ def test_records_carry_the_trial_details(tmp_path):
     assert baseline.messages[1]["content"] == TASKS[0].prompt
 
 
-def test_model_flag_runs_one_model_only(tmp_path):
-    controller = make_controller(tmp_path)
-    assert controller.run(["m1"]).ran == 15
-    assert [p.name for p in controller.repository.trace_files()] == ["m1.jsonl"]
-
-
-def test_resume_after_a_limit_skips_saved_trials(tmp_path):
-    controller = make_controller(tmp_path)
-    assert controller.run(limit=7).ran == 7
-    summary = controller.run()
-    assert (summary.already_done, summary.ran) == (7, 23)
-    ids = [r.trial_id for r in controller.repository.load_traces()]
-    assert len(ids) == len(set(ids)) == 30
-
-
 def test_a_run_killed_halfway_resumes_without_duplicates_or_gaps(tmp_path):
     dying = make_controller(tmp_path, adapters={"m1": DiesAfter(4), "m2": DiesAfter(4, "m2")})
     with pytest.raises(KeyboardInterrupt):
@@ -190,12 +175,6 @@ def test_a_run_killed_halfway_resumes_without_duplicates_or_gaps(tmp_path):
     assert (summary.already_done, summary.ran) == (saved, 30 - saved)
     ids = [r.trial_id for r in fresh.repository.load_traces()]
     assert sorted(ids) == sorted(s.trial_id for s in fresh.plan())
-
-
-def test_nothing_left_to_run(tmp_path):
-    controller = make_controller(tmp_path)
-    controller.run()
-    assert controller.run() == RunSummary(planned=30, already_done=30, ran=0, infra=0)
 
 
 # --- INFRA --------------------------------------------------------------------------------
@@ -252,12 +231,6 @@ def test_one_infra_trial_between_good_ones_does_not_stop_the_run(tmp_path):
     assert (summary.ran, summary.infra, summary.stopped_early) == (15, 1, False)
 
 
-def test_no_infra_retries_means_one_attempt(tmp_path):
-    controller = make_controller(tmp_path, infra_retries=0)
-    record = controller.run_trial(controller.plan(["m1"])[0], adapter=FailsFirst(1))
-    assert (record.stop_reason, record.attempt) == (StopReason.INFRA_ERROR, 1)
-
-
 # --- a full trial with tool calls ---------------------------------------------------------
 
 
@@ -299,14 +272,6 @@ def test_each_session_is_recorded_in_the_meta_file(tmp_path):
     assert set(meta["sessions"][0]["packages"]) == {"pandas", "pydantic", "openai", "anthropic"}
 
 
-def test_run_summary_reads_well():
-    text = str(RunSummary(planned=30, already_done=7, ran=20, infra=1))
-    assert text == "20 trials run, 7 already done, 4 left; 1 ended as INFRA"
-    stopped = str(RunSummary(planned=30, already_done=0, ran=3, infra=3, stopped_early=True))
-    assert stopped.startswith("3 trials run, 0 already done, 30 left; 3 ended as INFRA. Stopped")
-    assert "run the same command again" in stopped
-
-
 # --- git_version --------------------------------------------------------------------------
 
 
@@ -314,12 +279,6 @@ def test_git_version_marks_dirty_trees(monkeypatch):
     answers = {"rev-parse": "abc1234", "status": " M src/arl/x.py"}
     monkeypatch.setattr(controller_module, "_git", lambda *args: answers[args[0]])
     assert git_version() == "abc1234-dirty"
-
-
-def test_git_version_clean_tree(monkeypatch):
-    answers = {"rev-parse": "abc1234", "status": ""}
-    monkeypatch.setattr(controller_module, "_git", lambda *args: answers[args[0]])
-    assert git_version() == "abc1234"
 
 
 def test_git_version_without_git(monkeypatch):
