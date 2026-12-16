@@ -54,6 +54,8 @@ class TrialSpec:
 
 @dataclass(frozen=True)
 class RunSummary:
+    """What one ExperimentController.run() call did; scripts/run_experiment.py prints it."""
+
     planned: int  # trials in the plan for the models asked for
     already_done: int  # skipped because they were saved before with an outcome
     ran: int  # run and saved in this session
@@ -75,6 +77,7 @@ class RunSummary:
 
 
 def make_trial_id(run: str, model: str, task_id: str, condition: Condition, repeat: int) -> str:
+    """A trial's id, such as "full:llama3.2-3b:final-product_units-16:stress:r0"."""
     return f"{run}:{model}:{task_id}:{condition.value}:r{repeat}"
 
 

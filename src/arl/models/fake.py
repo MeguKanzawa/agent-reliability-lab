@@ -67,6 +67,10 @@ class FakeAdapter(ModelAdapter):
         return len(self._script)
 
     def complete(self, messages: list[Message], tools: Sequence[ToolSpec]) -> ModelTurn:
+        """Return the next scripted turn, or raise it if it is an exception.
+
+        Raises RuntimeError when the script has run out.
+        """
         self.requests.append((copy.deepcopy(messages), list(tools)))
         if not self._script:
             raise RuntimeError(f"FakeAdapter script ran out after {self._turns_served} turns")

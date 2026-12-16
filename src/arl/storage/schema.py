@@ -87,10 +87,12 @@ class TraceRecord(_Record):
     code_version: str  # git commit, with "-dirty" if there were uncommitted changes
 
     def to_json_line(self) -> str:
+        """This record as one line of JSON."""
         return self.model_dump_json()
 
     @classmethod
     def from_json_line(cls, line: str) -> TraceRecord:
+        """Read one line of JSON into a record; a bad or unknown field raises ValidationError."""
         return cls.model_validate_json(line)
 
 
@@ -102,8 +104,10 @@ class ScoreRecord(_Record):
     failure_label: FailureLabel | None  # None when success is True
 
     def to_json_line(self) -> str:
+        """This record as one line of JSON."""
         return self.model_dump_json()
 
     @classmethod
     def from_json_line(cls, line: str) -> ScoreRecord:
+        """Read one line of JSON into a record; a bad or unknown field raises ValidationError."""
         return cls.model_validate_json(line)

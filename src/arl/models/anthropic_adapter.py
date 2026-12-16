@@ -98,6 +98,11 @@ class AnthropicAdapter(ModelAdapter):
         self.replies: dict[tuple[str, ...], list[Any]] = {}
 
     def complete(self, messages: list[Message], tools: Sequence[ToolSpec]) -> ModelTurn:
+        """Send the conversation as one Messages API request and parse the reply.
+
+        Timeouts, connection errors, rate limits and server errors raise InfraError. A reply with
+        tool calls is kept, so the next request sends it back exactly as the API sent it.
+        """
         if not any(message["role"] == "assistant" for message in messages):
             self.replies.clear()  # a new conversation
         system, converted = self.convert(messages)

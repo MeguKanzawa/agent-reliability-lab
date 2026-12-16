@@ -25,6 +25,7 @@ from arl.storage.repository import ResultsRepository
 
 
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
+    """Read the command line options."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("config", type=Path, help="a run config, such as configs/pilot.toml")
     parser.add_argument(
@@ -38,6 +39,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 
 
 def print_progress(controller: ExperimentController, models: list[str]) -> None:
+    """Print, per model, the planned trials per condition and how many are done and left."""
     table = controller.progress(models)
     columns = [*controller.config.conditions, "done", "left"]
     print(f"{'model':<14}" + "".join(f"{c:>10}" for c in columns))
@@ -46,6 +48,10 @@ def print_progress(controller: ExperimentController, models: list[str]) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Run the config's trials, or with --dry-run only show the plan.
+
+    Returns 0, or 1 if the tasks file or a model's adapter is missing, or the run stopped early.
+    """
     args = parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
     load_dotenv()

@@ -59,6 +59,8 @@ OK, WT, IA, MR, WA, INFRA = (
 
 @dataclass(frozen=True)
 class Scenario:
+    """What the scripted model does in one trial, and the label that trial should get."""
+
     script: list[ScriptItem]
     label: FailureLabel | None  # None means the trial succeeds
     what: str
@@ -66,20 +68,24 @@ class Scenario:
 
 # The tool calls each sample task needs, under v1 and v2 names.
 def invoice(v: str, number: str = "559790"):
+    """A get_invoice call in interface `v` (v1: invoice_no, v2: invoice_number)."""
     return call("get_invoice", **{"invoice_no" if v == "v1" else "invoice_number": number})
 
 
 def product(v: str, month: str = "2011-05", code: str | int = "22090"):
+    """A get_product_sales call in interface `v` (v1: stock_code, v2: product_code)."""
     return call(
         "get_product_sales", month=month, **{"stock_code" if v == "v1" else "product_code": code}
     )
 
 
 def top(v: str, month: str = "2011-10", k: int = 3):
+    """A get_top_products call in interface `v` (v1: k, v2: limit)."""
     return call("get_top_products", month=month, **{"k" if v == "v1" else "limit": k})
 
 
 def customer(v: str, number: str = "14298"):
+    """A get_customer_orders call in interface `v` (v1: customer_id, v2: customer_number)."""
     return call(
         "get_customer_orders", **{"customer_id" if v == "v1" else "customer_number": number}
     )
@@ -101,6 +107,7 @@ TIMEOUTS: list[ScriptItem] = [InfraError("504 Gateway Timeout")] * 3
 
 # fmt: off
 def scenarios() -> dict[tuple[str, str, Condition], Scenario]:
+    """The scenario of every sample trial, by (model, task id, condition)."""
     a = ANSWER
     inv5_v1 = [invoice("v1", "567855"), customer("v1", "13220")]
     return {
@@ -202,6 +209,7 @@ def build(out_dir: Path) -> None:
 
 
 def main() -> int:
+    """Rebuild tests/fixtures/sample_run/ from scratch."""
     logging.basicConfig(level=logging.ERROR)  # the INFRA scenarios warn by design
     shutil.rmtree(SAMPLE_DIR, ignore_errors=True)
     SAMPLE_DIR.mkdir(parents=True)

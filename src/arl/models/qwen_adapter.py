@@ -80,6 +80,11 @@ class QwenAdapter(ModelAdapter):
         self.last_response: Any = None  # the raw reply, for scripts/smoke_test.py --record
 
     def complete(self, messages: list[Message], tools: Sequence[ToolSpec]) -> ModelTurn:
+        """Send the conversation as one Chat Completions request and parse the reply.
+
+        Temperature and seed are 0. Timeouts, connection errors, rate limits and server errors
+        raise InfraError.
+        """
         start = time.perf_counter()
         try:
             response = self.client.chat.completions.create(

@@ -66,6 +66,7 @@ class ResultsRepository:
     # --- traces ---------------------------------------------------------------------------
 
     def traces_path(self, model: str) -> Path:
+        """The traces file of `model`: <model>.jsonl in the run folder."""
         return self.run_dir / f"{model}.jsonl"
 
     def trace_files(self) -> list[Path]:
@@ -117,6 +118,7 @@ class ResultsRepository:
 
     @property
     def scores_path(self) -> Path:
+        """The scores file: scores.jsonl in the run folder."""
         return self.run_dir / SCORES_FILENAME
 
     def save_scores(self, scores: Iterable[ScoreRecord]) -> None:
@@ -136,13 +138,16 @@ class ResultsRepository:
     # --- run metadata ---------------------------------------------------------------------
 
     def meta_path(self, model: str) -> Path:
+        """The metadata file of `model`: <model>.meta.json in the run folder."""
         return self.run_dir / f"{model}.meta.json"
 
     def read_meta(self, model: str) -> dict[str, Any]:
+        """The metadata of `model`; empty if it has none yet."""
         path = self.meta_path(model)
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 
     def write_meta(self, model: str, meta: dict[str, Any]) -> None:
+        """Write the metadata of `model`, creating the run folder if needed."""
         self.run_dir.mkdir(parents=True, exist_ok=True)
         self.meta_path(model).write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
 
