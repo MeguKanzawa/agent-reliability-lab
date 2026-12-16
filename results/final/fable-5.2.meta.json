@@ -1,0 +1,59 @@
+{
+  "run_name": "full",
+  "model": "fable-5.2",
+  "model_id": "claude-fable-5-2",
+  "adapter": "AnthropicAdapter",
+  "usd_per_mtok": [
+    8.0,
+    40.0
+  ],
+  "config": {
+    "name": "full",
+    "seed": 42,
+    "tasks_file": "data/tasks_final.jsonl",
+    "n_tasks": 100,
+    "repeats": 1,
+    "models": [
+      "qwen3.5-4b",
+      "llama3.2-3b",
+      "fable-5.2"
+    ],
+    "conditions": [
+      "baseline",
+      "stress",
+      "recovery"
+    ],
+    "max_steps": 6,
+    "output_dir": "results/final",
+    "data_file": "data/raw/Online Retail.xlsx",
+    "recorded_tools": null,
+    "stress_mode": "stale_docs",
+    "infra_retries": 2
+  },
+  "sessions": [
+    {
+      "started_at": "2026-12-16T01:53:28+00:00",
+      "code_version": "809ca7f",
+      "trials_to_run": 10,
+      "python": "3.15.0",
+      "packages": {
+        "pandas": "3.1.2",
+        "pydantic": "2.14.4",
+        "openai": "3.66.0",
+        "anthropic": "2.21.0"
+      }
+    },
+    {
+      "started_at": "2026-12-16T01:54:38+00:00",
+      "code_version": "809ca7f",
+      "trials_to_run": 290,
+      "python": "3.15.0",
+      "packages": {
+        "pandas": "3.1.2",
+        "pydantic": "2.14.4",
+        "openai": "3.66.0",
+        "anthropic": "2.21.0"
+      }
+    }
+  ]
+}
