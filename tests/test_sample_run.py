@@ -23,7 +23,7 @@ FRAME = REPO.to_frame()
 def test_one_trial_per_model_task_and_condition():
     assert len(FRAME) == 30
     assert not FRAME.duplicated(["model", "task_id", "condition"]).any()
-    assert set(FRAME["model"]) == {"qwen3.5-4b", "gpt-6-luna"}
+    assert set(FRAME["model"]) == {"qwen3.5-4b", "llama3.2-3b"}
     assert set(FRAME["condition"]) == {c.value for c in Condition}
     assert FRAME["template"].nunique() == 5
 
@@ -49,14 +49,12 @@ def test_scores_agree_with_how_each_trial_stopped():
 
 def test_some_trials_recover_after_one_retry():
     recovered = FRAME[(FRAME["retries_used"] == 1) & FRAME["success"].fillna(False)]
-    assert set(recovered["model"]) == {"qwen3.5-4b", "gpt-6-luna"}
+    assert set(recovered["model"]) == {"qwen3.5-4b", "llama3.2-3b"}
     assert set(recovered["condition"]) == {"recovery"}
 
 
-def test_only_the_hosted_model_has_a_dollar_cost():
-    cost = FRAME.groupby("model")["cost_usd"]
-    assert cost.apply(lambda s: s.isna().all())["qwen3.5-4b"]
-    assert (FRAME.loc[FRAME["model"] == "gpt-6-luna", "cost_usd"].dropna() > 0).all()
+def test_no_model_has_a_dollar_cost():
+    assert FRAME["cost_usd"].isna().all()  # both models are self-hosted: no per-token price
 
 
 def test_scenarios_file_describes_every_trial():
@@ -101,5 +99,5 @@ def test_generator_main_rewrites_the_folder(generator, tmp_path, monkeypatch):
 
 
 def test_sample_dir_is_a_plain_run_folder():
-    assert [p.name for p in REPO.trace_files()] == ["gpt-6-luna.jsonl", "qwen3.5-4b.jsonl"]
+    assert [p.name for p in REPO.trace_files()] == ["llama3.2-3b.jsonl", "qwen3.5-4b.jsonl"]
     assert Path(REPO.scores_path).exists()

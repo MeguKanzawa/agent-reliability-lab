@@ -377,17 +377,29 @@ def results_tab(trials: pd.DataFrame, filters: Filters, dark: bool) -> None:
         show_chart(figure, "success", metrics.success_rates(picked))
         figure = charts.template_heatmap(rows, models=models, dark=dark)
         show_chart(figure, "heatmap", metrics.success_rates(picked, by=["template", "condition"]))
-        measure = st.radio(
-            "Cost measure for the last chart", ["tokens", "dollars"], horizontal=True, key="measure"
-        )
+        # Dollars exist only for a model with a per-token price (a hosted API); a self-hosted
+        # model has none, so without one the dollar choice would only draw an empty chart.
+        priced = trials["cost_usd"].notna().any()
+        measure = "tokens"
+        if priced:
+            choice = st.radio(
+                "Cost measure for the last chart",
+                ["tokens", "dollars"],
+                horizontal=True,
+                key="measure",
+            )
+            measure = "usd" if choice == "dollars" else "tokens"
         figure = charts.cost_scatter(
             rows,
             models=models,
             conditions=chosen(filters.conditions, trials["condition"].unique()),
-            measure="usd" if measure == "dollars" else "tokens",
+            measure=measure,
             dark=dark,
         )
-        show_chart(figure, "cost", metrics.cost_table(picked))
+        numbers = metrics.cost_table(picked)
+        if not priced:
+            numbers = numbers.loc[:, ~numbers.columns.str.endswith("_usd")]
+        show_chart(figure, "cost", numbers)
 
     shown = filters.apply(trials)
     st.markdown("**Trials per model and condition**")

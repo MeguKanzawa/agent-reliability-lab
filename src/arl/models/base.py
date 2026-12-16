@@ -11,8 +11,8 @@ Messages use the OpenAI Chat Completions shape. Every OpenAI-compatible server a
                      "function": {"name": str, "arguments": <JSON string>}}]}
     {"role": "tool", "tool_call_id": str, "content": <JSON string>}
 
-An adapter for a different API, such as the OpenAI Responses API, converts these messages
-inside its own complete().
+An adapter for an API with a different message format converts these messages inside its
+own complete().
 """
 
 from __future__ import annotations
@@ -58,26 +58,14 @@ class ToolSpec:
     description: str
     parameters: dict[str, Any]
 
-    def to_chat_tool(self, strict: bool = False) -> dict[str, Any]:
+    def to_chat_tool(self) -> dict[str, Any]:
         """The Chat Completions tool format, used by vLLM and other OpenAI-compatible servers."""
         function: dict[str, Any] = {
             "name": self.name,
             "description": self.description,
             "parameters": self.parameters,
         }
-        if strict:
-            function["strict"] = True
         return {"type": "function", "function": function}
-
-    def to_responses_tool(self, strict: bool = False) -> dict[str, Any]:
-        """The OpenAI Responses API tool format."""
-        return {
-            "type": "function",
-            "name": self.name,
-            "description": self.description,
-            "parameters": self.parameters,
-            "strict": strict,
-        }
 
 
 @dataclass(frozen=True)

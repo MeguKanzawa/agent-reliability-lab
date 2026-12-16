@@ -7,6 +7,7 @@ module attributes patched here are the ones the app sees. No test calls a real m
 from __future__ import annotations
 
 import json
+import shutil
 
 import pandas as pd
 import pytest
@@ -99,7 +100,7 @@ def test_chart_rows_drop_unscored_trials_and_apply_every_filter_but_the_model_on
     rows = views.chart_rows(trials, filters)
     expected = trials[(trials["condition"] == "stress") & ~trials.index.isin(unscored)]
     assert sorted(rows["trial_id"]) == sorted(expected["trial_id"])
-    assert set(rows["model"]) == {"gpt-6-luna", "qwen3.5-4b"}  # the charts filter models
+    assert set(rows["model"]) == {"llama3.2-3b", "qwen3.5-4b"}  # the charts filter models
 
 
 def test_chosen_is_none_when_every_option_is_picked():
@@ -137,7 +138,7 @@ def test_outcome_table_counts_the_sample_run():
 
 def test_run_facts_without_metadata():
     facts = views.run_facts(views.SAMPLE_RUN, sample_trials())
-    assert list(facts["model"]) == ["gpt-6-luna", "qwen3.5-4b"]
+    assert list(facts["model"]) == ["llama3.2-3b", "qwen3.5-4b"]
     assert list(facts["trials"]) == [15, 15]
     assert set(facts["model id"]) == {"-"}
 
@@ -225,19 +226,52 @@ def test_the_charts_get_the_filters(app, monkeypatch):
         monkeypatch.setattr(charts, name, spy(name))
     app.run()
     models = next(m for m in app.sidebar.multiselect if m.label == "Models")
-    models.unselect("gpt-6-luna").run()
-    app.radio(key="measure").set_value("dollars").run()
+    models.unselect("llama3.2-3b").run()
     app.multiselect(key="failure_types").unselect("INFRA").run()
     assert not app.exception
     qwen = {"models": ["qwen3.5-4b"], "dark": False}
     assert seen["success_chart"] == (30, {**qwen, "templates": None})
     assert seen["template_heatmap"] == (30, qwen)
-    assert seen["cost_scatter"] == (30, {**qwen, "conditions": None, "measure": "usd"})
+    assert seen["cost_scatter"] == (30, {**qwen, "conditions": None, "measure": "tokens"})
     labels = [label.value for label in FailureLabel if label is not FailureLabel.INFRA]
     assert seen["failure_chart"] == (30, {**qwen, "labels": labels})
     success = figures(app)[0]
     assert [bars["name"] for bars in success["data"]] == ["qwen3.5-4b"]
     assert success["data"][0]["marker"]["color"] == charts.LIGHT["series"][1]  # its own color
+
+
+def test_no_dollar_choice_when_no_model_has_a_price(app):
+    app.run()  # the sample run: both models are self-hosted
+    assert "measure" not in [radio.key for radio in app.radio]
+    columns = [column for frame in app.dataframe for column in frame.value.columns]
+    assert "mean_tokens" in columns
+    assert not [column for column in columns if column.endswith("_usd")]
+
+
+def test_the_dollar_choice_appears_when_a_model_has_a_price(app, tmp_path, monkeypatch):
+    final = tmp_path / "results" / "final"
+    for record in ResultsRepository(views.SAMPLE_RUN).load_traces():
+        if record.model == "qwen3.5-4b":  # priced, as a hosted model would be
+            record = record.model_copy(update={"cost_usd": 0.002})
+        ResultsRepository(final).append(record)
+    shutil.copy(views.SAMPLE_RUN / "scores.jsonl", final)
+    measures: list[str] = []
+    real = charts.cost_scatter
+
+    def cost_scatter(rows, **options):
+        measures.append(options["measure"])
+        return real(rows, **options)
+
+    monkeypatch.setattr(charts, "cost_scatter", cost_scatter)
+    app.run()
+    app.radio(key="measure").set_value("dollars").run()
+    assert not app.exception
+    assert measures == ["tokens", "usd"]
+    columns = [column for frame in app.dataframe for column in frame.value.columns]
+    assert "total_cost_usd" in columns
+    app.toggle(key="only_failed").set_value(False).run()  # list every trial, not only failures
+    app.selectbox(key="trial").set_value("sample:qwen3.5-4b:sample-invoice_total:baseline:r0").run()
+    assert "0.00200 USD" in " ".join(caption.value for caption in app.caption)  # the trace's cost
 
 
 def test_trials_without_a_score_are_left_out_of_the_charts(app, tmp_path):
@@ -275,10 +309,10 @@ def test_the_explorer_can_show_every_trial(app):
 
 def test_filtering_out_the_open_trial_keeps_the_app_working(app):
     app.run()
-    app.selectbox(key="trial").set_value("sample:gpt-6-luna:sample-invoice_customer:stress:r0")
+    app.selectbox(key="trial").set_value("sample:llama3.2-3b:sample-invoice_customer:stress:r0")
     app.run()
     models = next(m for m in app.sidebar.multiselect if m.label == "Models")
-    models.unselect("gpt-6-luna").run()
+    models.unselect("llama3.2-3b").run()
     assert not app.exception
     assert app.selectbox(key="trial").value.startswith("sample:qwen3.5-4b:")
 

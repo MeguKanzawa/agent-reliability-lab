@@ -6,7 +6,7 @@ says how to start one. vLLM needs tool calling switched on, for example:
     vllm serve Qwen/Qwen3.5-4B --enable-auto-tool-choice --tool-call-parser qwen3_coder
 
 The model is self-hosted, so it has no token price: cost() returns None, and results compare
-Qwen and GPT-6 Luna on tokens and latency rather than dollars.
+Qwen and Llama on tokens and latency rather than dollars.
 
 What counts as an infra error: timeouts, refused connections, 429 and 5xx responses. Other
 4xx errors (a malformed request, a conversation longer than the server allows) are bugs or
