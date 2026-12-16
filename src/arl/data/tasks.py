@@ -1,7 +1,7 @@
 """The task record: one question, the tool calls that answer it, and its pandas answer.
 
-Day-1 contract (Person A -> Person B). scripts/build_tasks.py (Person A) writes these records
-to data/tasks_pilot.jsonl and data/tasks_final.jsonl; the controller (Person B) reads them.
+Shared contract between the data side and the agent side. scripts/build_tasks.py writes these
+records to data/tasks_pilot.jsonl and data/tasks_final.jsonl; the controller reads them.
 tests/fixtures/tasks_sample.jsonl holds one task per template.
 """
 
@@ -13,6 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+# The 5 question types. Each task is one of these; the names also pick the grader.
 TEMPLATES = (
     "invoice_total",  # total revenue of invoice X
     "product_units",  # units of product S sold in month M
@@ -31,6 +32,7 @@ class Task(BaseModel):
     arl.evaluation.graders compares the model's answer with it.
     """
 
+    # Strict: an unknown field is an error, and a task cannot change once loaded.
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     task_id: str = Field(min_length=1)
@@ -42,11 +44,15 @@ class Task(BaseModel):
 
 
 def load_tasks(path: str | Path) -> list[Task]:
-    """Read a tasks JSONL file. Raises ValueError naming the line of a bad record or of a
-    repeated task_id."""
+    """Read a tasks JSONL file, one Task per non-blank line, in file order.
+
+    Raises ValueError naming the line of a bad record or of a repeated task_id, since trial ids
+    are built from task ids and must not collide.
+    """
     tasks: list[Task] = []
     seen: set[str] = set()
     for number, line in enumerate(Path(path).read_text().splitlines(), start=1):
+        # Blank lines (such as a trailing newline) are skipped, not errors.
         if not line.strip():
             continue
         try:

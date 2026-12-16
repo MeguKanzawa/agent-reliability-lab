@@ -20,10 +20,12 @@ import pandas as pd
 from arl.agents.prompts import DOC_EXAMPLES
 from arl.data.tasks import TEMPLATES, Task
 
-LAST_FULL_MONTH = "2011-11"  # the data stops on 2011-12-09
-TOP_K_CHOICES = (2, 3, 4, 5)
-SPLIT_SEED = 2026
-MIN_INVOICE_LINES = 2
+LAST_FULL_MONTH = "2011-11"  # the data stops on 2011-12-09, so December 2011 is partial
+TOP_K_CHOICES = (2, 3, 4, 5)  # the k values a top_products task may ask for
+SPLIT_SEED = 2026  # fixed, so the pilot/final split is the same on every build
+MIN_INVOICE_LINES = 2  # a one-line invoice's total is just its line, which is too easy
+
+# The question asked for each template; the {placeholders} are filled from the task's values.
 
 PROMPTS = {
     "invoice_total": "What was the total revenue of invoice {invoice}?",
@@ -39,6 +41,7 @@ PROMPTS = {
         "customer's total spend?"
     ),
 }
+# How arl.evaluation.graders compares each template's answer with its reference.
 GRADERS = {
     "invoice_total": "number",
     "product_units": "integer",
@@ -69,6 +72,7 @@ class Pools:
 def doc_values() -> dict[str, set[str]]:
     """Values that appear in the system prompt's usage examples, by pool."""
     values: dict[str, set[str]] = {pool: set() for pool in PARAMETER_POOLS.values()}
+    # Collect each example argument under its pool; "k" has no pool and is skipped.
     for args in DOC_EXAMPLES.values():
         for name, value in args.items():
             if name in PARAMETER_POOLS:
@@ -83,6 +87,10 @@ def usable_months(df: pd.DataFrame) -> list[str]:
 
 
 def _shuffled(values: list[str], seed: int) -> list[str]:
+    """`values` in a random order that depends only on `seed` and the set of values.
+
+    Sorting first removes any dependence on the input order (such as row order in the data).
+    """
     return pd.Series(sorted(values), dtype=object).sample(frac=1, random_state=seed).tolist()
 
 
@@ -97,14 +105,20 @@ def split_pools(
     doc = doc_values()
 
     def split(values: list[str], pool: str, n_pilot: int | None = None) -> tuple[set, set]:
+        """Shuffle one pool, minus the usage-example values, and cut it into (pilot, final).
+
+        The pilot gets `pilot_share` of the values, or exactly `n_pilot` when given.
+        """
         kept = _shuffled([v for v in values if v not in doc[pool]], seed)
         cut = round(len(kept) * pilot_share) if n_pilot is None else n_pilot
         return set(kept[:cut]), set(kept[cut:])
 
+    # Months are few, so the pilot gets a fixed number of them rather than a share.
     invoices = split(df["InvoiceNo"].unique().tolist(), "invoices")
     products = split(df["StockCode"].unique().tolist(), "products")
     customers = split(df["CustomerID"].dropna().unique().tolist(), "customers")
     months = split(usable_months(df), "months", n_pilot=pilot_months)
+    # Each split is a (pilot, final) pair: take item 0 of every pair, then item 1.
     pilot, final = (
         Pools(*(frozenset(pair[i]) for pair in (invoices, products, customers, months)))
         for i in (0, 1)
@@ -117,6 +131,8 @@ def split_pools(
 
 def invoice_candidates(df: pd.DataFrame) -> pd.DataFrame:
     """Invoices with at least 2 lines: their total revenue and customer (or <NA>)."""
+    # One row per invoice: how many lines it has, its total, and its customer (the same on
+    # every line of an invoice, so first() is enough).
     g = df.groupby("InvoiceNo")
     table = pd.DataFrame(
         {
@@ -130,7 +146,10 @@ def invoice_candidates(df: pd.DataFrame) -> pd.DataFrame:
 
 def customer_candidates(df: pd.DataFrame) -> pd.DataFrame:
     """Customers from a single country: invoice count, total spend and country."""
+    # Sales with no CustomerID belong to no customer.
     rows = df[df["CustomerID"].notna()]
+    # One row per customer. A customer seen in several countries is dropped below, so the
+    # country in the answer is never a judgment call.
     g = rows.groupby("CustomerID")
     table = pd.DataFrame(
         {
@@ -146,6 +165,7 @@ def customer_candidates(df: pd.DataFrame) -> pd.DataFrame:
 def product_month_candidates(df: pd.DataFrame) -> pd.DataFrame:
     """(product, month) pairs in usable months with at least 1 unit sold."""
     rows = df[df["Month"].isin(usable_months(df))]
+    # Total units of each product in each month it appears in.
     table = rows.groupby(["StockCode", "Month"])["Quantity"].sum().rename("units").reset_index()
     return table[table["units"] > 0].sort_values(["StockCode", "Month"])
 
@@ -154,8 +174,11 @@ def top_product_candidates(df: pd.DataFrame) -> pd.DataFrame:
     """(month, k) pairs whose top k is unambiguous: more than k products sold, and no revenue
     tie between rank k and rank k + 1."""
     rows = df[df["Month"].isin(usable_months(df))]
+    # Each product's revenue per month, rounded to cents so equal amounts compare equal.
     revenue = rows.groupby(["Month", "StockCode"])["Revenue"].sum().round(2).reset_index()
     records = []
+    # Rank the products within each month, the same way get_top_products does, then keep each
+    # k whose cut-off between rank k and k + 1 is not a tie.
     for month, group in revenue.groupby("Month"):
         ranked = group.sort_values(["Revenue", "StockCode"], ascending=[False, True])
         amounts = ranked["Revenue"].tolist()
@@ -170,12 +193,15 @@ def top_product_candidates(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _pick(candidates: pd.DataFrame, n: int, seed: int, template: str) -> pd.DataFrame:
+    """`n` random candidates, chosen with `seed`. Raises ValueError if there are fewer."""
     if len(candidates) < n:
         raise ValueError(f"{template}: only {len(candidates)} candidates for {n} tasks")
     return candidates.sample(n=n, random_state=seed)
 
 
 def _task(name: str, template: str, i: int, prompt: dict, args: dict, reference: dict) -> Task:
+    """One Task: `prompt` fills the template's question, `args` are the v1 tool calls in order,
+    and the id is "<set>-<template>-<number>", such as "final-invoice_total-07"."""
     return Task(
         task_id=f"{name}-{template}-{i:02d}",
         template=template,
@@ -194,15 +220,18 @@ def build_tasks(
     No invoice, customer or product is used twice within the set, and no (month, k) pair
     repeats. Raises ValueError if a template has too few candidates.
     """
+    # Keep only the candidates in this set's pools.
     invoices = invoice_candidates(df)
     invoices = invoices[invoices["InvoiceNo"].isin(pools.invoices)]
     customers = customer_candidates(df)
     customers = customers[customers["CustomerID"].isin(pools.customers)]
+    # Values already taken, so the next templates do not reuse them.
     used_invoices: set[str] = set()
     used_customers: set[str] = set()
     tasks: list[Task] = []
 
     # invoice_customer first: it needs an invoice AND its customer, the scarcest combination.
+    # The merge keeps invoices whose customer is a single-country candidate in this pool.
     linked = invoices.merge(customers, left_on="customer", right_on="CustomerID")
     for i, row in enumerate(
         _pick(linked, n_per_template, seed, "invoice_customer").itertuples(), 1
@@ -223,6 +252,7 @@ def build_tasks(
             )
         )
 
+    # invoice_total: any invoice invoice_customer did not take.
     free = invoices[~invoices["InvoiceNo"].isin(used_invoices)]
     for i, row in enumerate(_pick(free, n_per_template, seed, "invoice_total").itertuples(), 1):
         tasks.append(
@@ -236,6 +266,7 @@ def build_tasks(
             )
         )
 
+    # customer_orders: any customer invoice_customer did not take.
     free = customers[~customers["CustomerID"].isin(used_customers)]
     for i, row in enumerate(_pick(free, n_per_template, seed, "customer_orders").itertuples(), 1):
         tasks.append(
@@ -249,6 +280,8 @@ def build_tasks(
             )
         )
 
+    # product_units: one random month per product, so no product appears twice. Its month need
+    # not be in the set's month pool: only top_products months are kept apart.
     pairs = product_month_candidates(df)
     pairs = pairs[pairs["StockCode"].isin(pools.products)]
     pairs = pairs.sample(frac=1, random_state=seed).drop_duplicates("StockCode")  # 1 per product
@@ -264,6 +297,7 @@ def build_tasks(
             )
         )
 
+    # top_products: (month, k) pairs from this set's months; a month may come back with another k.
     tops = top_product_candidates(df)
     tops = tops[tops["Month"].isin(pools.months)]
     for i, row in enumerate(_pick(tops, n_per_template, seed, "top_products").itertuples(), 1):
@@ -278,6 +312,7 @@ def build_tasks(
             )
         )
 
+    # Sort by template (in TEMPLATES order), then by id, so the file order is stable.
     order = {template: n for n, template in enumerate(TEMPLATES)}
     return sorted(tasks, key=lambda t: (order[t.template], t.task_id))
 
@@ -285,6 +320,7 @@ def build_tasks(
 def used_values(tasks: list[Task]) -> dict[str, set[str]]:
     """Every invoice, product, customer and top-products month the tasks' calls use."""
     values: dict[str, set[str]] = {pool: set() for pool in PARAMETER_POOLS.values()}
+    # Walk every argument of every call and file its value under its pool.
     for task in tasks:
         for tool, args in task.args.items():
             for name, value in args.items():
@@ -302,5 +338,5 @@ def shared_values(a: list[Task], b: list[Task]) -> dict[str, set[str]]:
 
 
 def to_jsonl(tasks: list[Task]) -> str:
-    """The tasks as JSONL text, one record per line."""
+    """The tasks as JSONL text, one record per line (the format load_tasks reads)."""
     return "".join(task.model_dump_json() + "\n" for task in tasks)

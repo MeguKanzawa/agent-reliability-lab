@@ -1,8 +1,10 @@
 """Constants for the UCI Online Retail data: columns, dtypes, codes and the download source.
 
-This file is part of the day-1 contract. Change it only in a pull request both owners approve.
+Shared contract between the data side and the agent side. Change it only in a pull request
+both authors approve.
 """
 
+# The 8 columns of the UCI file, in the order the rest of the pipeline expects.
 RAW_COLUMNS = [
     "InvoiceNo",
     "StockCode",
@@ -33,7 +35,9 @@ CLEAN_DTYPES = {
     "Month": "string",  # "YYYY-MM", so Dec 2010 and Dec 2011 stay apart
 }
 CLEAN_COLUMNS = list(CLEAN_DTYPES)
+# Text columns whose whitespace is stripped and whose blanks count as missing.
 TEXT_COLUMNS = ["InvoiceNo", "StockCode", "Description", "Country"]
+# The only column allowed to stay missing after cleaning.
 NULLABLE_COLUMNS = {"CustomerID"}
 
 # Postage, fees and manual adjustments: not products, so they would distort product tasks.
@@ -41,8 +45,10 @@ NON_PRODUCT_CODES = frozenset(
     {"POST", "DOT", "M", "D", "C2", "S", "B", "BANK CHARGES", "AMAZONFEE", "CRUK", "PADS"}
 )
 NON_PRODUCT_PREFIXES = ("GIFT_",)  # gift vouchers
-CANCELLATION_PREFIX = "C"
+CANCELLATION_PREFIX = "C"  # invoice numbers that start with "C" are cancellations
 
+# The download: the file inside the UCI zip, the zip's URL, and the zip's known checksum,
+# so a changed or corrupted download is caught before it is used.
 RAW_FILENAME = "Online Retail.xlsx"
 DATASET_URL = "https://archive.ics.uci.edu/static/public/352/online+retail.zip"
 DATASET_SHA256 = "43465a06f2ccf7c8b5bd2892bc7defb52f97487934fe93b16ae4c3936424676d"
