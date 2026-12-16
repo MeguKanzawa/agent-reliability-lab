@@ -12,6 +12,7 @@ dependencies = [
     "plotly",
     "python-dotenv",
     "openpyxl", # reads the UCI .xlsx file
+    "anthropic>=2.21.0",
 ]
 
 [dependency-groups]

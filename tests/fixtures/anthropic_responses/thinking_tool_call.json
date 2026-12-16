@@ -1,0 +1,47 @@
+{
+  "id": "msg_011Ci4ZamqSw4CL9ZxCkwocB",
+  "container": null,
+  "content": [
+    {
+      "signature": "CAQShgYKEAgkGAI4AUIIdGhpbmtpbmcSDGCb3I4wEqoYWNwWaBoMJ2VDJ2J1l41CjcL6IjB3C+8/ZCla8whlccCxDf8403Y5jlcSFpOYxuR0+NziXxZwsP+2m6xoV1odFUle2MoqowV2R9tyzkdPx9WE5gjjZA14bUY9B1BUH1LsdDYemq39J7KCjT8pMtz0f9rX+oBeGvXwPK/T5MV0eQxO/ZuxW1GjaJIexQji6nt0qj4dW5ZlWXz/bPVacs3XQxQqFH+XMB0SLwCyqm1HgB6O1j1VA5sNYGWkSCZfEW7Z7Ryh4wOU6AmhgBM41kiZ4uYZycOlbaRdT6ZVrlttCulbOuqYbupyB75wXn5bVaytWwecSEf82P4XlBx1cAchsVcDMrQEox7IUs3g07vSDyCw9TjGRMq6ifkXDrd9SB2B4tiEht3cJZlD244GjafrCJ0a9jUM+GApbXzlb4acHjyanVwrocl4nsE3E55CqsoIcNHRcslPfnBUWda9HaVsoqAAmchBh4VDc7gRwaa02YXrjDLsZhuZn7YD+165KMAfemCPU5zUakmbAPwEynRURHxMwykd9WwLJk55+OaiCXy+28dqq6/oPqYR2PdgAAvLoXVyHmbcupjUBKLbWCugyEgDGP4yykJ/kG8D9yniTOwhq0ALVVqTymALgr+CNetb93i6i3WvHmPpe5ZsLSIU610P7ZimTo/KQGV9TPXWfKdSwRf8YRoKCsN6wXVq0NTv+f4FdDorBJxdqiPMjtgZ99fDtVq4rlTn64OxfJHg8qzdMEiMEdZzJ3g/hKZS+8Yzoww5UjdvrTEqkA2j6jd3CMsIOHvTetROi2N0OP6CvZDW49CNYcLkUu9dpmCxIIeLDY9kha7p27fNvHfDJqbDP+F5cBWx1E+8xMwQry6umgZlkAkILoqDxeSG1eKvGHSZaCchqa2efka/kHZNJ98ZIhUGwN1lbk70i5Rk9vIMb+P/FU/BIgp3HwHM817PKDvIU1X0KjKdU7lrKBSKIxFkvUxqLJGywckdoqMYAQ==",
+      "thinking": "",
+      "type": "thinking"
+    },
+    {
+      "id": "toolu_01CRscyBVkLd3i4tCS4Uud98",
+      "caller": {
+        "type": "direct"
+      },
+      "input": {
+        "invoice_number": "567855"
+      },
+      "name": "get_invoice",
+      "type": "tool_use",
+      "toolset_name": null
+    }
+  ],
+  "diagnostics": null,
+  "model": "claude-fable-5-2",
+  "role": "assistant",
+  "stop_details": null,
+  "stop_reason": "tool_use",
+  "stop_sequence": null,
+  "type": "message",
+  "usage": {
+    "cache_creation": {
+      "ephemeral_1h_input_tokens": 0,
+      "ephemeral_5m_input_tokens": 0
+    },
+    "cache_creation_input_tokens": 0,
+    "cache_read_input_tokens": 0,
+    "inference_geo": "global",
+    "input_tokens": 1289,
+    "output_tokens": 106,
+    "output_tokens_details": {
+      "thinking_tokens": 51
+    },
+    "server_tool_use": null,
+    "service_tier": "standard",
+    "speed": "standard"
+  }
+}
