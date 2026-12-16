@@ -1,10 +1,15 @@
-"""Tests for arl.experiments.analysis, on hand-built traces."""
+"""Tests for arl.experiments.analysis and scripts/analyze_runs.py, on hand-built traces."""
 
 from __future__ import annotations
+
+import importlib.util
+import json
+import sys
 
 import pytest
 from factories import make_trace
 
+from arl.data.loader import PROJECT_ROOT
 from arl.data.tasks import Task
 from arl.evaluation.labels import FailureLabel
 from arl.experiments.analysis import (
@@ -16,7 +21,10 @@ from arl.experiments.analysis import (
     to_markdown,
     used_old_name,
 )
+from arl.storage.repository import ResultsRepository
 from arl.storage.schema import ScoreRecord
+
+SCRIPT = PROJECT_ROOT / "scripts" / "analyze_runs.py"
 
 OLD = ("get_customer_orders", {"customer_id": "12345"}, False, "invalid_arguments")
 NEW = ("get_customer_orders", {"customer_number": "12345"}, True, None)
@@ -41,6 +49,18 @@ TOP = Task(
     grader="set",
 )
 TASKS = {task.task_id: task for task in (UNITS, TOP)}
+
+
+def load_script():
+    # Registered in sys.modules first, as Python 3.12 needs for a script loaded by path.
+    spec = importlib.util.spec_from_file_location("analyze_runs", SCRIPT)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        del sys.modules[spec.name]
+    return module
 
 
 def score(trace, success: bool | None) -> ScoreRecord:
@@ -165,3 +185,41 @@ def test_markdown_table():
     assert lines[0].startswith("| model | condition | trials | success % |")
     assert lines[1].startswith("|---|---|")
     assert len(lines) == 5
+
+
+# --- the script -------------------------------------------------------------------------------
+
+
+def write_run(run_dir, tasks_path=None):
+    repository = ResultsRepository(run_dir)
+    records, scores = run_records()
+    for record in records:
+        repository.append(record)
+    repository.save_scores(scores.values())
+    if tasks_path is not None:
+        repository.write_meta("llama3.2-3b", {"config": {"tasks_file": str(tasks_path)}})
+    return repository
+
+
+def test_script_prints_one_table_per_run(tmp_path, capsys):
+    tasks_path = tmp_path / "tasks.jsonl"
+    tasks_path.write_text("\n".join(json.dumps(t.model_dump()) for t in TASKS.values()) + "\n")
+    write_run(tmp_path / "run", tasks_path)
+    assert load_script().main([str(tmp_path / "run")]) == 0
+    out = capsys.readouterr().out
+    assert f"## {tmp_path / 'run'}" in out
+    assert "| llama3.2-3b | recovery | 2 | 50.0 | 100.0 | 1 | 2 | 2 | 1 of 1 | 220 |" in out
+
+
+def test_script_stops_on_a_run_with_no_scores(tmp_path, capsys):
+    ResultsRepository(tmp_path).append(make_trace(UNITS.task_id))
+    assert load_script().main([str(tmp_path)]) == 1
+    assert "score it with scripts/score_run.py" in capsys.readouterr().out
+
+
+def test_tasks_file_comes_from_the_metadata_or_defaults_to_the_final_tasks(tmp_path):
+    script = load_script()
+    repository = ResultsRepository(tmp_path)
+    assert script.tasks_file(repository, ["llama3.2-3b"]) == script.DEFAULT_TASKS
+    repository.write_meta("llama3.2-3b", {"config": {"tasks_file": "data/tasks_pilot.jsonl"}})
+    assert script.tasks_file(repository, ["llama3.2-3b"]) == PROJECT_ROOT / "data/tasks_pilot.jsonl"
