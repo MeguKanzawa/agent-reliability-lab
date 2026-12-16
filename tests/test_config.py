@@ -60,7 +60,7 @@ def test_project_configs_load(name, n_tasks, repeats, models):
 
 def test_project_configs_only_name_catalog_models():
     catalog = load_models()
-    for name in ("pilot", "full", "sample"):
+    for name in ("pilot", "full", "sample", "full-qwen-0.8b", "stale-schema"):
         assert set(load_config(CONFIGS / f"{name}.toml").models) <= set(catalog)
 
 
@@ -198,3 +198,16 @@ def test_qwen_small_config_is_the_full_run_for_one_model():
     assert [getattr(small, key) for key in same] == [getattr(full, key) for key in same]
     assert small.models == ["qwen3.5-0.8b"]
     assert small.output_dir != full.output_dir
+
+
+def test_stale_schema_config_is_the_full_run_with_the_harder_stress():
+    # The same tasks, seed and steps as the full run, for all four models; only the stress mode,
+    # the run name (so trial ids differ) and the output folder change.
+    full = load_config(CONFIGS / "full.toml")
+    stale = load_config(CONFIGS / "stale-schema.toml")
+    same = ["seed", "tasks_file", "n_tasks", "repeats", "conditions", "max_steps"]
+    assert [getattr(stale, key) for key in same] == [getattr(full, key) for key in same]
+    assert (full.stress_mode, stale.stress_mode) == ("stale_docs", "stale_schema")
+    assert stale.models == [*full.models, "qwen3.5-0.8b"]
+    assert stale.name != full.name
+    assert stale.output_dir != full.output_dir
