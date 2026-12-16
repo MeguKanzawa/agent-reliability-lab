@@ -31,3 +31,14 @@ usd_per_mtok = [8.0, 40.0]       # list price per million input and output token
 ["fable-5.2".options]
 effort = "low"                   # it always thinks; "low" thinks least, closest to the others
 max_tokens = 16000               # thinking counts toward this limit
+
+["qwen3.5-0.8b"]
+adapter = "qwen"                 # src/arl/models/qwen_adapter.py, as for Qwen3.5-4B
+model_id = "Qwen/Qwen3.5-0.8B"   # the model name the vLLM server serves
+base_url_env = "QWEN_BASE_URL"
+api_key_env = "QWEN_API_KEY"
+timeout_s = 120
+# No usd_per_mtok: self-hosted, so cost_usd is null, as for Qwen3.5-4B.
+
+["qwen3.5-0.8b".options]
+enable_thinking = false          # the same as Qwen3.5-4B
