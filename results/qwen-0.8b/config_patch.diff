@@ -1,0 +1,32 @@
+diff --git a/configs/full.toml b/configs/full.toml
+index 6085f49..83785f7 100644
+--- a/configs/full.toml
++++ b/configs/full.toml
+@@ -4,7 +4,7 @@ seed = 42
+ tasks_file = "data/tasks_final.jsonl"
+ n_tasks = 100
+ repeats = 1
+-models = ["qwen3.5-4b", "llama3.2-3b", "fable-5.2"]
++models = ["qwen3.5-4b", "llama3.2-3b", "fable-5.2", "qwen3.5-0.8b"]
+ conditions = ["baseline", "stress", "recovery"]
+ max_steps = 6
+ output_dir = "results/final"
+diff --git a/configs/models.toml b/configs/models.toml
+index ae5b96f..c97a3bb 100644
+--- a/configs/models.toml
++++ b/configs/models.toml
+@@ -31,3 +31,14 @@ usd_per_mtok = [8.0, 40.0]       # list price per million input and output token
+ ["fable-5.2".options]
+ effort = "low"                   # it always thinks; "low" thinks least, closest to the others
+ max_tokens = 16000               # thinking counts toward this limit
++
++["qwen3.5-0.8b"]
++adapter = "qwen"                 # src/arl/models/qwen_adapter.py, as for Qwen3.5-4B
++model_id = "Qwen/Qwen3.5-0.8B"   # the model name the vLLM server serves
++base_url_env = "QWEN_BASE_URL"
++api_key_env = "QWEN_API_KEY"
++timeout_s = 120
++# No usd_per_mtok: self-hosted, so cost_usd is null, as for Qwen3.5-4B.
++
++["qwen3.5-0.8b".options]
++enable_thinking = false          # the same as Qwen3.5-4B
