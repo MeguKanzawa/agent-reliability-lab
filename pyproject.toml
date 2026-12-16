@@ -1,6 +1,6 @@
 [project]
 name = "agent-reliability-lab"
-version = "0.1.0"
+version = "1.0.0"
 description = "Tests whether LLM agents keep using tools correctly when a tool's interface changes."
 readme = "README.md"
 requires-python = ">=3.11"
