@@ -1,9 +1,9 @@
 """The dashboard's tabs: Experiment, Results, Failures and Data. app.py calls render().
 
-Everything here reads saved results through ResultsRepository, so the dashboard replays a
-finished run without API keys. The one exception is "Run one task LIVE": it calls a model
-for real, shows the trace and saves nothing. The charts come from arl.dashboard.charts
-(Person A), drawn from the same columns as arl.evaluation.metrics.trials_frame().
+The dashboard only replays saved runs: everything here reads results through
+ResultsRepository and never calls a model, so it needs no server or API key. Runs are made
+with scripts/run_experiment.py and graded with scripts/score_run.py. The charts come from
+arl.dashboard.charts, drawn from the same columns as arl.evaluation.metrics.trials_frame().
 """
 
 from __future__ import annotations
@@ -22,16 +22,8 @@ from arl.agents.tools import RENAMES
 from arl.dashboard import charts
 from arl.data.loader import PROJECT_ROOT, RAW_PATH, load_raw
 from arl.data.processor import clean
-from arl.data.tasks import Task, load_tasks
 from arl.evaluation import metrics
 from arl.evaluation.labels import FailureLabel
-from arl.experiments.config import RunConfig, build_adapter, load_config, load_models
-from arl.experiments.controller import (
-    ExperimentController,
-    TrialSpec,
-    handlers_for,
-    make_trial_id,
-)
 from arl.experiments.perturb import PerturbationEngine, StressMode
 from arl.storage.repository import ResultsRepository, traces_to_frame
 from arl.storage.schema import Condition, TraceRecord
@@ -39,7 +31,6 @@ from arl.storage.schema import Condition, TraceRecord
 RESULTS_DIR = PROJECT_ROOT / "results"
 SAMPLE_RUN = PROJECT_ROOT / "tests" / "fixtures" / "sample_run"
 SAMPLE_LABEL = "sample run (scripted, not results)"
-CONFIGS_DIR = PROJECT_ROOT / "configs"
 CLEANING_REPORT = RESULTS_DIR / "final" / "cleaning_report.csv"
 REVENUE_TABLE = RESULTS_DIR / "final" / "revenue_by_month.csv"
 NO_SCORES = "This run has no scores yet. Score it with scripts/score_run.py."
@@ -94,11 +85,6 @@ def load_run(run_dir: str, stamp: tuple) -> tuple[pd.DataFrame, dict[str, TraceR
 @st.cache_resource(show_spinner="Cleaning the data (about 30 s)...")
 def clean_sales(raw_path: str) -> pd.DataFrame:
     return clean(load_raw(raw_path))[0]
-
-
-@st.cache_resource(show_spinner="Loading the tool data...")
-def live_handlers(config_path: str) -> dict:
-    return handlers_for(load_config(config_path))
 
 
 # --- tables -------------------------------------------------------------------------------
@@ -284,7 +270,6 @@ def render_trace(
     record: TraceRecord,
     success: Any = None,
     failure_label: Any = None,
-    reference: dict | None = None,
 ) -> None:
     """One trial: its outcome, the whole conversation, every tool call and the final answer."""
     columns = st.columns(5)
@@ -318,9 +303,6 @@ def render_trace(
     if record.final_answer is not None:
         st.markdown("**Final answer**")
         st.code(record.final_answer, language=None)
-    if reference is not None:
-        st.markdown("**Reference answer**")
-        st.code(json.dumps(reference), language="json")
 
 
 def sidebar_filters(trials: pd.DataFrame, run_label: str) -> Filters:
@@ -354,9 +336,10 @@ def experiment_tab(run_dir: Path, trials: pd.DataFrame) -> None:
     st.markdown(f"`{show_path(run_dir)}`: {len(trials)} trials saved.")
     if not trials.empty:
         st.dataframe(run_facts(run_dir, trials), hide_index=True)
-
-    run_name = str(trials["run_name"].iloc[0]) if not trials.empty else "sample"
-    live_section(run_name)
+    st.caption(
+        "Results are replayed from the saved runs in this repo; no model is called. "
+        "Runs are made with scripts/run_experiment.py and graded with scripts/score_run.py."
+    )
 
 
 def results_tab(trials: pd.DataFrame, filters: Filters, dark: bool) -> None:
@@ -476,65 +459,6 @@ def data_tab(dark: bool) -> None:
     countries = sorted(sales["Country"].dropna().unique())
     picked = st.multiselect("Countries", countries, key="countries", placeholder="All countries")
     show_chart(charts.revenue_chart(sales, countries=picked or None, dark=dark), "revenue")
-
-
-def live_section(run_name: str) -> None:
-    st.subheader("Run one task LIVE")
-    st.caption(
-        "Calls the model for real, so its server or API key must be set in .env. "
-        "The trial is shown here and not saved."
-    )
-    configs = {p.stem: p for p in sorted(CONFIGS_DIR.glob("*.toml")) if p.stem != "models"}
-    names = list(configs)
-    default = names.index(run_name) if run_name in names else 0
-    name = st.selectbox("Config", names, index=default, key="live_config")
-    config = load_config(configs[name])
-    if not config.tasks_file.is_file():
-        st.info(f"{show_path(config.tasks_file)} does not exist yet.")
-        return
-    tasks = {task.task_id: task for task in load_tasks(config.tasks_file)[: config.n_tasks]}
-    left, middle, right = st.columns(3)
-    model = left.selectbox("Model", config.models, key="live_model")
-    condition = middle.selectbox("Condition", [c.value for c in config.conditions], key="live_cond")
-    task = tasks[right.selectbox("Task", list(tasks), key="live_task")]
-    st.markdown(f"> {task.prompt}")
-    if not st.button("Run LIVE", type="primary", key="live_run"):
-        return
-    try:
-        with st.spinner(f"Asking {model}..."):
-            record = run_live(config, configs[name], list(tasks.values()), task, model, condition)
-    except Exception as error:  # a missing key, an adapter not written yet, a server error
-        st.error(f"{type(error).__name__}: {error}")
-        return
-    render_trace(record, reference=task.reference)
-
-
-def run_live(
-    config: RunConfig,
-    config_path: Path,
-    tasks: list[Task],
-    task: Task,
-    model: str,
-    condition: str,
-) -> TraceRecord:
-    """Run one trial now, with INFRA re-runs, the way ExperimentController runs it; save nothing."""
-    adapter = build_adapter(model, load_models()[model])
-    controller = ExperimentController(
-        config,
-        tasks,
-        {model: adapter},
-        live_handlers(str(config_path)),
-        ResultsRepository(config.output_dir),
-        code_version="live",
-    )
-    spec = TrialSpec(
-        make_trial_id("live", model, task.task_id, Condition(condition), 0),
-        model,
-        task,
-        Condition(condition),
-        0,
-    )
-    return controller.run_trial(spec)
 
 
 def render(version: str) -> None:
