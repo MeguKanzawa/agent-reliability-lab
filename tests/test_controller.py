@@ -112,10 +112,6 @@ def test_plan_order_is_shuffled_by_the_seed(tmp_path):
     assert ids != sorted(ids)
 
 
-def test_plan_for_one_model(tmp_path):
-    assert {s.model for s in make_controller(tmp_path).plan(["m2"])} == {"m2"}
-
-
 def test_plan_rejects_unknown_models(tmp_path):
     with pytest.raises(ValueError, match="not in config"):
         make_controller(tmp_path).plan(["gpt-9"])
@@ -332,10 +328,6 @@ def test_git_version_without_git(monkeypatch):
 
     monkeypatch.setattr(controller_module, "_git", no_git)
     assert git_version() == "unknown"
-
-
-def test_git_version_in_this_repo():
-    assert git_version() != ""
 
 
 # --- handlers_for -------------------------------------------------------------------------

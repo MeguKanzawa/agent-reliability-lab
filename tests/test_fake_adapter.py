@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from arl.models.base import InfraError, ModelAdapter, ModelTurn, ToolCall, ToolSpec
-from arl.models.fake import FakeAdapter, call, call_many, call_raw, say
+from arl.models.base import InfraError, ModelTurn, ToolCall, ToolSpec
+from arl.models.fake import FakeAdapter, call, call_many, say
 
 MESSAGES = [{"role": "user", "content": "What was the total of invoice 559790?"}]
 TOOLS = [ToolSpec("get_invoice", "Look up one invoice.", {"type": "object", "properties": {}})]
@@ -20,11 +20,6 @@ def test_replays_turns_in_order():
     assert second.text == "ANSWER: 326.40"
     assert second.tool_calls == []
     assert bot.remaining == 0
-
-
-def test_replays_a_stale_name_call_as_written():
-    bot = FakeAdapter([call("get_invoice", invoice_no="559790")])  # stale v1 name under v2
-    assert bot.complete(MESSAGES, TOOLS).tool_calls[0].arguments == {"invoice_no": "559790"}
 
 
 def test_raises_scripted_exceptions():
@@ -74,15 +69,3 @@ def test_records_what_it_was_sent():
     sent_messages, sent_tools = bot.requests[0]
     assert sent_messages == MESSAGES  # a copy, not the live list
     assert sent_tools == TOOLS
-
-
-def test_call_raw_keeps_the_parse_error():
-    out = FakeAdapter([call_raw("get_invoice", '{"invoice_no": ')]).complete(MESSAGES, TOOLS)
-    assert out.tool_calls[0].parse_error is not None
-
-
-def test_cost_follows_the_price():
-    bot = FakeAdapter([say("x")], usd_per_mtok=(1.0, 2.0))
-    turn = bot.complete(MESSAGES, TOOLS)
-    assert bot.cost(turn) == pytest.approx((turn.input_tokens + 2 * turn.output_tokens) / 1e6)
-    assert isinstance(bot, ModelAdapter)

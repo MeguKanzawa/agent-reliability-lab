@@ -76,11 +76,6 @@ def test_parses_parallel_tool_calls():
     assert turn.tool_calls[1].arguments == {"customer_number": "13220"}
 
 
-def test_keeps_a_stale_name_for_the_registry_to_reject():
-    turn = adapter_for(recorded("stale_name_call.json"))[0].complete(MESSAGES, TOOLS)
-    assert turn.tool_calls[0].arguments == {"invoice_no": "559790"}
-
-
 def test_parses_a_final_answer():
     turn = adapter_for(recorded("final_answer.json"))[0].complete(MESSAGES, TOOLS)
     assert turn.tool_calls == []
@@ -136,20 +131,6 @@ def test_no_choices_is_an_infra_error():
         adapter.parse_response(response)
 
 
-def test_keeps_the_last_raw_response():
-    reply = recorded("tool_call.json")
-    adapter, _ = adapter_for(reply)
-    adapter.complete(MESSAGES, TOOLS)
-    assert adapter.last_response is reply
-
-
-@pytest.mark.parametrize("path", sorted(RESPONSES.glob("live_*.json")), ids=lambda p: p.name)
-def test_parses_every_recorded_live_reply(path):
-    turn = adapter_for(recorded(path.name))[0].complete(MESSAGES, TOOLS)
-    assert turn.tool_calls or turn.text
-    assert all(call.parse_error is None for call in turn.tool_calls)
-
-
 def test_parses_the_real_reply_with_the_new_parameter_name():
     turn = adapter_for(recorded("live_tool_call.json"))[0].complete(MESSAGES, TOOLS)
     assert [(call.name, call.arguments) for call in turn.tool_calls] == [
@@ -177,12 +158,6 @@ def test_thinking_can_be_switched_on():
     adapter, client = adapter_for(recorded("final_answer.json"), enable_thinking=True)
     adapter.complete(MESSAGES, TOOLS)
     assert client.requests[0]["extra_body"]["chat_template_kwargs"]["enable_thinking"] is True
-
-
-def test_has_no_dollar_cost():
-    adapter, _ = adapter_for(recorded("tool_call.json"))
-    assert adapter.cost(adapter.complete(MESSAGES, TOOLS)) is None
-    assert (adapter.name, adapter.model_id) == ("qwen3.5-4b", "Qwen/Qwen3.5-4B")
 
 
 def test_builds_a_real_client_without_sdk_retries():

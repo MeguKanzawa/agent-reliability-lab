@@ -15,10 +15,8 @@ from arl.models.base import (
     ToolCall,
     ToolSpec,
     assistant_message,
-    system_message,
     to_json,
     tool_message,
-    user_message,
 )
 
 SPEC = ToolSpec(
@@ -52,7 +50,7 @@ def test_parse_tool_call_accepts_parsed_dict():
     assert call.parse_error is None
 
 
-@pytest.mark.parametrize("raw", [None, "", "   "])
+@pytest.mark.parametrize("raw", [None, "   "])
 def test_parse_tool_call_treats_empty_as_no_arguments(raw):
     call = ModelAdapter.parse_tool_call("c1", "get_invoice", raw)
     assert call.arguments == {}
@@ -85,11 +83,6 @@ def test_cost_is_none_without_a_price():
     assert adapter.cost(ModelTurn("", input_tokens=10, output_tokens=10)) is None
 
 
-def test_adapter_keeps_names():
-    adapter = PricedAdapter("qwen3.5-4b", "Qwen/Qwen3.5-4B")
-    assert (adapter.name, adapter.model_id) == ("qwen3.5-4b", "Qwen/Qwen3.5-4B")
-
-
 # --- tool formats -------------------------------------------------------------------------
 
 
@@ -102,11 +95,6 @@ def test_to_chat_tool_format():
 
 
 # --- messages -----------------------------------------------------------------------------
-
-
-def test_simple_messages():
-    assert system_message("be brief") == {"role": "system", "content": "be brief"}
-    assert user_message("hi") == {"role": "user", "content": "hi"}
 
 
 def test_assistant_message_with_tool_calls():

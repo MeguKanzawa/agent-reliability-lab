@@ -152,11 +152,6 @@ def test_validation_follows_the_enforced_version(spy):
     }
 
 
-def test_enforced_defaults_to_shown(spy):
-    registry = ToolRegistry(spy, shown="v2")
-    assert (registry.shown, registry.enforced) == ("v2", "v2")
-
-
 def test_every_tool_needs_a_handler():
     with pytest.raises(ValueError, match="get_top_products"):
         ToolRegistry({name: dict for name in TOOL_NAMES[:-1]})

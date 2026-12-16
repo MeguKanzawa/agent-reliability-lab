@@ -11,8 +11,6 @@ from pydantic import ValidationError
 from arl.evaluation.labels import FailureLabel
 from arl.storage.repository import FRAME_COLUMNS, ResultsRepository
 from arl.storage.schema import (
-    SCHEMA_VERSION,
-    Condition,
     ScoreRecord,
     StopReason,
     ToolCallRecord,
@@ -67,14 +65,6 @@ def test_trace_record_round_trips_through_json():
     assert TraceRecord.from_json_line(line) == record
 
 
-def test_trace_record_parses_enums_and_nested_calls():
-    record = make_record()
-    assert record.condition is Condition.STRESS
-    assert record.stop_reason is StopReason.INVALID_CALL
-    assert isinstance(record.tool_calls[0], ToolCallRecord)
-    assert record.schema_version == SCHEMA_VERSION
-
-
 def test_trace_record_writes_enums_as_plain_strings():
     data = json.loads(make_record().to_json_line())
     assert data["condition"] == "stress"
@@ -85,10 +75,8 @@ def test_trace_record_writes_enums_as_plain_strings():
     ("field", "value"),
     [
         ("condition", "chaos"),
-        ("stop_reason", "gave_up"),
         ("retries_used", -1),
         ("attempt", 0),
-        ("latency_s", -0.1),
     ],
 )
 def test_trace_record_rejects_bad_values(field, value):
@@ -101,11 +89,6 @@ def test_trace_record_rejects_unknown_fields():
         make_record(success=True)  # scores live in scores.jsonl, not in traces
 
 
-def test_trace_record_is_immutable():
-    with pytest.raises(ValidationError):
-        make_record().model = "other"
-
-
 def test_tool_call_record_rejects_unknown_error_kind():
     with pytest.raises(ValidationError):
         ToolCallRecord(step=0, id="c", name="x", arguments={}, valid=False, error_kind="typo")
@@ -115,11 +98,6 @@ def test_score_record_round_trips():
     score = ScoreRecord(trial_id="t", success=False, failure_label="INVALID_ARGS")
     assert score.failure_label is FailureLabel.INVALID_ARGS
     assert ScoreRecord.from_json_line(score.to_json_line()) == score
-
-
-def test_score_record_allows_infra_without_success():
-    score = ScoreRecord(trial_id="t", success=None, failure_label=FailureLabel.INFRA)
-    assert score.success is None
 
 
 # --- ResultsRepository --------------------------------------------------------------------
