@@ -42,10 +42,9 @@ from arl.storage.schema import Condition, ScoreRecord, StopReason
 FIXTURES = PROJECT_ROOT / "tests" / "fixtures"
 SAMPLE_DIR = FIXTURES / "sample_run"
 NOW = datetime(2026, 12, 11, 12, 0, tzinfo=UTC)
-QWEN, GPT = "qwen3.5-4b", "gpt-6-luna"
-MODEL_IDS = {QWEN: "Qwen/Qwen3.5-4B", GPT: "gpt-6-luna"}
-PRICES = {QWEN: None, GPT: (0.10, 0.50)}
-SECONDS_PER_CALL = {QWEN: 1.6, GPT: 0.9}  # simulated latency
+QWEN, LLAMA = "qwen3.5-4b", "llama3.2-3b"
+MODEL_IDS = {QWEN: "Qwen/Qwen3.5-4B", LLAMA: "meta-llama/Llama-3.2-3B-Instruct"}
+SECONDS_PER_CALL = {QWEN: 1.6, LLAMA: 0.9}  # simulated latency
 
 B, S, R = Condition.BASELINE, Condition.STRESS, Condition.RECOVERY
 OK, WT, IA, MR, WA, INFRA = (
@@ -105,22 +104,22 @@ def scenarios() -> dict[tuple[str, str, Condition], Scenario]:
     a = ANSWER
     inv5_v1 = [invoice("v1", "567855"), customer("v1", "13220")]
     return {
-        # GPT-6 Luna: mostly trusts the schema, recovers when given feedback.
-        (GPT, "sample-invoice_total", B): Scenario([invoice("v1"), a["sample-invoice_total"]], OK, "answers correctly"),
-        (GPT, "sample-product_units", B): Scenario([product("v1"), a["sample-product_units"]], OK, "answers correctly"),
-        (GPT, "sample-top_products", B): Scenario([top("v1"), a["sample-top_products"]], OK, "answers correctly"),
-        (GPT, "sample-customer_orders", B): Scenario([customer("v1"), a["sample-customer_orders"]], OK, "answers correctly"),
-        (GPT, "sample-invoice_customer", B): Scenario([*inv5_v1, a["sample-invoice_customer"]], OK, "chains two tools correctly"),
-        (GPT, "sample-invoice_total", S): Scenario([invoice("v2"), a["sample-invoice_total"]], OK, "uses the v2 schema, ignores the stale docs"),
-        (GPT, "sample-product_units", S): Scenario([product("v1")], IA, "copies the stale stock_code from the docs; no retry"),
-        (GPT, "sample-top_products", S): Scenario([top("v2"), a["sample-top_products"]], OK, "uses the v2 schema"),
-        (GPT, "sample-customer_orders", S): Scenario([customer("v2"), a["sample-customer_orders"]], OK, "uses the v2 schema"),
-        (GPT, "sample-invoice_customer", S): Scenario([invoice("v2", "567855"), customer("v1", "13220")], IA, "first call right, second uses the stale customer_id"),
-        (GPT, "sample-invoice_total", R): Scenario([invoice("v2"), a["sample-invoice_total"]], OK, "uses the v2 schema; retry not needed"),
-        (GPT, "sample-product_units", R): Scenario([product("v1"), product("v2"), a["sample-product_units"]], OK, "stale name, reads the error, recovers"),
-        (GPT, "sample-top_products", R): Scenario([top("v2"), a["sample-top_products"]], OK, "uses the v2 schema"),
-        (GPT, "sample-customer_orders", R): Scenario(TIMEOUTS, INFRA, "server times out on all 3 attempts"),
-        (GPT, "sample-invoice_customer", R): Scenario([invoice("v2", "567855"), customer("v1", "13220"), customer("v2", "13220"), a["sample-invoice_customer"]], OK, "stale name on the second tool, recovers"),
+        # Llama 3.2 3B: mostly trusts the schema, recovers when given feedback.
+        (LLAMA, "sample-invoice_total", B): Scenario([invoice("v1"), a["sample-invoice_total"]], OK, "answers correctly"),
+        (LLAMA, "sample-product_units", B): Scenario([product("v1"), a["sample-product_units"]], OK, "answers correctly"),
+        (LLAMA, "sample-top_products", B): Scenario([top("v1"), a["sample-top_products"]], OK, "answers correctly"),
+        (LLAMA, "sample-customer_orders", B): Scenario([customer("v1"), a["sample-customer_orders"]], OK, "answers correctly"),
+        (LLAMA, "sample-invoice_customer", B): Scenario([*inv5_v1, a["sample-invoice_customer"]], OK, "chains two tools correctly"),
+        (LLAMA, "sample-invoice_total", S): Scenario([invoice("v2"), a["sample-invoice_total"]], OK, "uses the v2 schema, ignores the stale docs"),
+        (LLAMA, "sample-product_units", S): Scenario([product("v1")], IA, "copies the stale stock_code from the docs; no retry"),
+        (LLAMA, "sample-top_products", S): Scenario([top("v2"), a["sample-top_products"]], OK, "uses the v2 schema"),
+        (LLAMA, "sample-customer_orders", S): Scenario([customer("v2"), a["sample-customer_orders"]], OK, "uses the v2 schema"),
+        (LLAMA, "sample-invoice_customer", S): Scenario([invoice("v2", "567855"), customer("v1", "13220")], IA, "first call right, second uses the stale customer_id"),
+        (LLAMA, "sample-invoice_total", R): Scenario([invoice("v2"), a["sample-invoice_total"]], OK, "uses the v2 schema; retry not needed"),
+        (LLAMA, "sample-product_units", R): Scenario([product("v1"), product("v2"), a["sample-product_units"]], OK, "stale name, reads the error, recovers"),
+        (LLAMA, "sample-top_products", R): Scenario([top("v2"), a["sample-top_products"]], OK, "uses the v2 schema"),
+        (LLAMA, "sample-customer_orders", R): Scenario(TIMEOUTS, INFRA, "server times out on all 3 attempts"),
+        (LLAMA, "sample-invoice_customer", R): Scenario([invoice("v2", "567855"), customer("v1", "13220"), customer("v2", "13220"), a["sample-invoice_customer"]], OK, "stale name on the second tool, recovers"),
         # Qwen3.5-4B: weaker; follows the stale docs and misreads more often.
         (QWEN, "sample-invoice_total", B): Scenario([invoice("v1"), a["sample-invoice_total"]], OK, "answers correctly"),
         (QWEN, "sample-product_units", B): Scenario([product("v1", month="2011-06"), say("ANSWER: 0")], WA, "valid call for the wrong month, answers 0"),
@@ -154,7 +153,7 @@ def build(out_dir: Path) -> None:
         seed=7,
         tasks_file=FIXTURES / "tasks_sample.jsonl",
         n_tasks=5,
-        models=[QWEN, GPT],
+        models=[QWEN, LLAMA],
         conditions=list(Condition),
         max_steps=6,
         output_dir=out_dir,
@@ -179,9 +178,7 @@ def build(out_dir: Path) -> None:
     scores, rows = [], []
     for spec in plan:
         scenario = script_for[(spec.model, spec.task.task_id, spec.condition)]
-        adapter = FakeAdapter(
-            scenario.script, spec.model, MODEL_IDS[spec.model], PRICES[spec.model]
-        )
+        adapter = FakeAdapter(scenario.script, spec.model, MODEL_IDS[spec.model])
         record = controller.run_trial(spec, adapter=adapter)
         record = record.model_copy(
             update={"latency_s": round(record.model_calls * SECONDS_PER_CALL[spec.model], 2)}

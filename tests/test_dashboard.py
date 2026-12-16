@@ -99,7 +99,7 @@ def test_chart_rows_drop_unscored_trials_and_apply_every_filter_but_the_model_on
     rows = views.chart_rows(trials, filters)
     expected = trials[(trials["condition"] == "stress") & ~trials.index.isin(unscored)]
     assert sorted(rows["trial_id"]) == sorted(expected["trial_id"])
-    assert set(rows["model"]) == {"gpt-6-luna", "qwen3.5-4b"}  # the charts filter models
+    assert set(rows["model"]) == {"llama3.2-3b", "qwen3.5-4b"}  # the charts filter models
 
 
 def test_chosen_is_none_when_every_option_is_picked():
@@ -137,7 +137,7 @@ def test_outcome_table_counts_the_sample_run():
 
 def test_run_facts_without_metadata():
     facts = views.run_facts(views.SAMPLE_RUN, sample_trials())
-    assert list(facts["model"]) == ["gpt-6-luna", "qwen3.5-4b"]
+    assert list(facts["model"]) == ["llama3.2-3b", "qwen3.5-4b"]
     assert list(facts["trials"]) == [15, 15]
     assert set(facts["model id"]) == {"-"}
 
@@ -225,7 +225,7 @@ def test_the_charts_get_the_filters(app, monkeypatch):
         monkeypatch.setattr(charts, name, spy(name))
     app.run()
     models = next(m for m in app.sidebar.multiselect if m.label == "Models")
-    models.unselect("gpt-6-luna").run()
+    models.unselect("llama3.2-3b").run()
     app.radio(key="measure").set_value("dollars").run()
     app.multiselect(key="failure_types").unselect("INFRA").run()
     assert not app.exception
@@ -275,10 +275,10 @@ def test_the_explorer_can_show_every_trial(app):
 
 def test_filtering_out_the_open_trial_keeps_the_app_working(app):
     app.run()
-    app.selectbox(key="trial").set_value("sample:gpt-6-luna:sample-invoice_customer:stress:r0")
+    app.selectbox(key="trial").set_value("sample:llama3.2-3b:sample-invoice_customer:stress:r0")
     app.run()
     models = next(m for m in app.sidebar.multiselect if m.label == "Models")
-    models.unselect("gpt-6-luna").run()
+    models.unselect("llama3.2-3b").run()
     assert not app.exception
     assert app.selectbox(key="trial").value.startswith("sample:qwen3.5-4b:")
 

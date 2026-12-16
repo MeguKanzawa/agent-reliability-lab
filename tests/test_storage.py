@@ -142,10 +142,10 @@ def test_append_then_load_round_trips(tmp_path):
 def test_each_model_gets_its_own_file(tmp_path):
     repo = ResultsRepository(tmp_path)
     repo.append(record_for(1, model="qwen3.5-4b"))
-    repo.append(record_for(1, model="gpt-6-luna"))
-    assert [p.name for p in repo.trace_files()] == ["gpt-6-luna.jsonl", "qwen3.5-4b.jsonl"]
+    repo.append(record_for(1, model="llama3.2-3b"))
+    assert [p.name for p in repo.trace_files()] == ["llama3.2-3b.jsonl", "qwen3.5-4b.jsonl"]
     assert len(repo.load_traces()) == 2
-    assert len(repo.load_traces("gpt-6-luna")) == 1
+    assert len(repo.load_traces("llama3.2-3b")) == 1
 
 
 def test_missing_folder_loads_as_empty(tmp_path):
