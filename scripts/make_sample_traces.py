@@ -34,7 +34,7 @@ from arl.data.tasks import load_tasks
 from arl.evaluation.labels import FailureLabel
 from arl.experiments.config import RunConfig
 from arl.experiments.controller import ExperimentController, handlers_for
-from arl.models.base import InfraError
+from arl.models.base import InfraError, ModelTurn
 from arl.models.fake import FakeAdapter, ScriptItem, call, say
 from arl.storage.repository import ResultsRepository
 from arl.storage.schema import Condition, ScoreRecord, StopReason
@@ -67,24 +67,24 @@ class Scenario:
 
 
 # The tool calls each sample task needs, under v1 and v2 names.
-def invoice(v: str, number: str = "559790"):
+def invoice(v: str, number: str = "559790") -> ModelTurn:
     """A get_invoice call in interface `v` (v1: invoice_no, v2: invoice_number)."""
     return call("get_invoice", **{"invoice_no" if v == "v1" else "invoice_number": number})
 
 
-def product(v: str, month: str = "2011-05", code: str | int = "22090"):
+def product(v: str, month: str = "2011-05", code: str | int = "22090") -> ModelTurn:
     """A get_product_sales call in interface `v` (v1: stock_code, v2: product_code)."""
     return call(
         "get_product_sales", month=month, **{"stock_code" if v == "v1" else "product_code": code}
     )
 
 
-def top(v: str, month: str = "2011-10", k: int = 3):
+def top(v: str, month: str = "2011-10", k: int = 3) -> ModelTurn:
     """A get_top_products call in interface `v` (v1: k, v2: limit)."""
     return call("get_top_products", month=month, **{"k" if v == "v1" else "limit": k})
 
 
-def customer(v: str, number: str = "14298"):
+def customer(v: str, number: str = "14298") -> ModelTurn:
     """A get_customer_orders call in interface `v` (v1: customer_id, v2: customer_number)."""
     return call(
         "get_customer_orders", **{"customer_id" if v == "v1" else "customer_number": number}
