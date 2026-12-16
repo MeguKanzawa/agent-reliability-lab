@@ -55,13 +55,11 @@ def cleaned(fixture_raw) -> tuple[pd.DataFrame, pd.DataFrame]:
 # --- loader -------------------------------------------------------------------------------
 
 
-def test_read_raw_csv_keeps_codes_as_text(fixture_raw):
+def test_read_raw_reads_csv_and_xlsx_keeping_codes_as_text(fixture_raw, tmp_path):
     assert list(fixture_raw.columns) == RAW_COLUMNS
     assert fixture_raw["InvoiceNo"].str.startswith("C").any()
     assert fixture_raw["StockCode"].map(type).eq(str).all()
 
-
-def test_read_raw_xlsx(tmp_path):
     path = tmp_path / "sample.xlsx"
     raw_rows({"InvoiceNo": "C536379", "StockCode": "D"}).to_excel(path, index=False)
     df = read_raw(path)
@@ -69,24 +67,18 @@ def test_read_raw_xlsx(tmp_path):
     assert df.loc[0, "StockCode"] == "D"
 
 
-def test_read_raw_missing_file_points_to_download(tmp_path):
+def test_read_raw_explains_a_missing_or_unsupported_file(tmp_path):
     with pytest.raises(FileNotFoundError, match="download_data.py"):
         read_raw(tmp_path / "missing.xlsx")
-
-
-def test_read_raw_rejects_other_file_types(tmp_path):
     path = tmp_path / "data.json"
     path.write_text("{}")
     with pytest.raises(ValueError, match="Unsupported file type"):
         read_raw(path)
 
 
-def test_check_columns_names_the_missing_column():
+def test_check_columns_names_the_missing_column_and_drops_extras():
     with pytest.raises(ValueError, match="UnitPrice"):
         check_columns(raw_rows().drop(columns="UnitPrice"))
-
-
-def test_check_columns_drops_extra_columns_and_orders():
     df = raw_rows().assign(Extra=1)[["Extra", *reversed(RAW_COLUMNS)]]
     assert list(check_columns(df).columns) == RAW_COLUMNS
 
@@ -100,47 +92,36 @@ def test_file_sha256_matches_hashlib(tmp_path):
 # --- one step at a time -------------------------------------------------------------------
 
 
-def test_normalize_text_strips_and_uppercases():
+def test_normalize_text_strips_and_uppercases_but_keeps_missing():
     df = processor.normalize_text(
         raw_rows({"StockCode": " 85123a ", "Description": "HEART  ", "Country": " France"})
     )
     assert df.loc[0, "StockCode"] == "85123A"
     assert df.loc[0, "Description"] == "HEART"
     assert df.loc[0, "Country"] == "France"
+    assert pd.isna(processor.normalize_text(raw_rows({"Description": None})).loc[0, "Description"])
 
 
-def test_normalize_text_keeps_missing_description():
-    df = processor.normalize_text(raw_rows({"Description": None}))
-    assert pd.isna(df.loc[0, "Description"])
+def test_normalize_customer_id_drops_the_float_suffix_and_keeps_missing():
+    for value, expected in [(17850.0, "17850"), ("17850.0", "17850"), (None, None)]:
+        df = processor.normalize_customer_id(raw_rows({"CustomerID": value}))
+        result = df.loc[0, "CustomerID"]
+        assert pd.isna(result) if expected is None else result == expected, value
 
 
-@pytest.mark.parametrize(
-    ("value", "expected"), [(17850.0, "17850"), ("17850.0", "17850"), (None, None)]
-)
-def test_normalize_customer_id(value, expected):
-    result = processor.normalize_customer_id(raw_rows({"CustomerID": value})).loc[0, "CustomerID"]
-    assert pd.isna(result) if expected is None else result == expected
-
-
-def test_drop_duplicates_keeps_one_copy():
+def test_drop_duplicates_and_cancellations_keep_adjustments():
     assert len(processor.drop_duplicates(raw_rows({}, {}))) == 1
-
-
-def test_drop_cancellations_keeps_adjustments():
     df = processor.drop_cancellations(
         raw_rows({"InvoiceNo": "C536379"}, {"InvoiceNo": "A563185"}, {})
     )
-    assert df["InvoiceNo"].tolist() == ["A563185", "536365"]
+    assert df["InvoiceNo"].tolist() == ["A563185", "536365"]  # "A" adjustments are not "C"
 
 
-def test_drop_non_positive_quantity():
+def test_drop_non_positive_quantity_and_price():
     df = processor.drop_non_positive_quantity(
         raw_rows({"Quantity": -1}, {"Quantity": 0}, {"Quantity": 1})
     )
     assert df["Quantity"].tolist() == [1]
-
-
-def test_drop_non_positive_price():
     df = processor.drop_non_positive_price(
         raw_rows({"UnitPrice": -11062.06}, {"UnitPrice": 0.0}, {"UnitPrice": 0.01})
     )
@@ -159,13 +140,11 @@ def test_drop_non_products_by_code_and_prefix():
     assert df["StockCode"].tolist() == ["DCGSSGIRL"]
 
 
-def test_parse_dates_drops_bad_dates():
+def test_parse_dates_drops_bad_dates_and_raises_when_none_parse():
     df = processor.parse_dates(raw_rows({"InvoiceDate": "not a date"}, {}))
     assert len(df) == 1
     assert df["InvoiceDate"].iloc[0] == pd.Timestamp("2010-12-01 08:26:00")
-
-
-def test_parse_dates_raises_when_no_date_parses():
+    # A whole column in another format means the file changed, not one bad row.
     with pytest.raises(ValueError, match="ISO 8601"):
         processor.parse_dates(raw_rows({"InvoiceDate": "12/1/2010 8:26"}))
 
@@ -181,6 +160,7 @@ def test_add_revenue_and_month_rounds_to_cents():
 
 
 def test_clean_drops_exactly_the_edge_rows(fixture_raw, cleaned):
+    """The before/after row-count report: each step drops only its own edge rows."""
     _, report = cleaned
     drops = dict(zip(report["step"], report["dropped"], strict=True))
     for step, count in EXPECTED_DROPS.items():
@@ -190,15 +170,11 @@ def test_clean_drops_exactly_the_edge_rows(fixture_raw, cleaned):
     assert report["rows"].iloc[-1] == len(fixture_raw) - sum(EXPECTED_DROPS.values())
 
 
-def test_clean_output_matches_contract(cleaned):
+def test_clean_output_matches_contract_and_keeps_rows_without_customer(cleaned):
     df, _ = cleaned
     assert list(df.columns) == CLEAN_COLUMNS
     assert {col: str(dtype) for col, dtype in df.dtypes.items()} == CLEAN_DTYPES
     assert df.index.equals(pd.RangeIndex(len(df)))
-
-
-def test_clean_keeps_rows_without_customer(cleaned):
-    df, _ = cleaned
     assert df["CustomerID"].isna().sum() == 1
     assert df["CustomerID"].dropna().str.fullmatch(r"\d+").all()
 
@@ -223,42 +199,26 @@ def test_validate_clean_accepts_clean_output(cleaned):
     validate_clean(cleaned[0])
 
 
-def test_validate_clean_rejects_wrong_columns(cleaned):
-    with pytest.raises(ValueError, match="Columns are"):
-        validate_clean(cleaned[0].drop(columns="Month"))
-
-
-def test_validate_clean_rejects_wrong_dtype(cleaned):
-    with pytest.raises(ValueError, match="Quantity has dtype"):
-        validate_clean(cleaned[0].astype({"Quantity": "int32"}))
-
-
-def test_validate_clean_rejects_missing_values(cleaned):
-    df = cleaned[0].copy()
-    df.loc[0, "Country"] = pd.NA
-    with pytest.raises(ValueError, match="Country has 1 missing"):
-        validate_clean(df)
-
-
-@pytest.mark.parametrize(
-    ("column", "value", "message"),
-    [
-        ("Quantity", -1, "Quantity <= 0"),
-        ("UnitPrice", 0.0, "UnitPrice <= 0"),
-        ("InvoiceNo", "C536365", "cancelled invoice"),
-        ("StockCode", "POST", "non-product code"),
-        ("Revenue", 999.0, "Revenue != Quantity x UnitPrice"),
-        ("Month", "1999-01", "Month does not match"),
-    ],
-)
-def test_validate_clean_rejects_bad_values(cleaned, column, value, message):
-    df = cleaned[0].copy()
-    df.loc[0, column] = value
-    with pytest.raises(ValueError, match=message):
-        validate_clean(df)
-
-
-def test_validate_clean_rejects_duplicates(cleaned):
+def test_validate_clean_rejects_each_broken_rule(cleaned):
     df = cleaned[0]
-    with pytest.raises(ValueError, match="duplicate row"):
-        validate_clean(pd.concat([df, df.iloc[[0]]], ignore_index=True))
+
+    def with_value(column, value):
+        out = df.copy()
+        out.loc[0, column] = value
+        return out
+
+    broken = [
+        (df.drop(columns="Month"), "Columns are"),
+        (df.astype({"Quantity": "int32"}), "Quantity has dtype"),
+        (with_value("Country", pd.NA), "Country has 1 missing"),
+        (with_value("Quantity", -1), "Quantity <= 0"),
+        (with_value("UnitPrice", 0.0), "UnitPrice <= 0"),
+        (with_value("InvoiceNo", "C536365"), "cancelled invoice"),
+        (with_value("StockCode", "POST"), "non-product code"),
+        (with_value("Revenue", 999.0), "Revenue != Quantity x UnitPrice"),
+        (with_value("Month", "1999-01"), "Month does not match"),
+        (pd.concat([df, df.iloc[[0]]], ignore_index=True), "duplicate row"),
+    ]
+    for frame, message in broken:
+        with pytest.raises(ValueError, match=message):
+            validate_clean(frame)

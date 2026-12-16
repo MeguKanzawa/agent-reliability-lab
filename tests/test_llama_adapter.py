@@ -77,17 +77,15 @@ def turn_with(*calls: tuple[str, str, dict], text: str = "") -> ModelTurn:
 # --- set-up -------------------------------------------------------------------------------
 
 
-def test_defaults_name_the_model_and_have_no_dollar_cost():
+def test_defaults_and_the_real_client():
     adapter, _ = adapter_for(recorded("tool_call.json"))
     assert (adapter.name, adapter.model_id) == ("llama3.2-3b", MODEL_ID)
-    assert adapter.cost(adapter.complete(MESSAGES, TOOLS)) is None
-
-
-def test_builds_a_real_client_on_the_llama_port_without_sdk_retries():
-    adapter = LlamaAdapter(api_key="EMPTY", timeout_s=30)
-    assert isinstance(adapter.client, openai.OpenAI)
-    assert str(adapter.client.base_url).rstrip("/") == DEFAULT_BASE_URL
-    assert (adapter.client.max_retries, adapter.client.timeout) == (0, 30)
+    assert adapter.cost(adapter.complete(MESSAGES, TOOLS)) is None  # self-hosted: no price
+    # Without a client given, it builds one on the Llama port, with the SDK's retries off.
+    real = LlamaAdapter(api_key="EMPTY", timeout_s=30)
+    assert isinstance(real.client, openai.OpenAI)
+    assert str(real.client.base_url).rstrip("/") == DEFAULT_BASE_URL
+    assert (real.client.max_retries, real.client.timeout) == (0, 30)
 
 
 def test_the_catalog_entry_builds_a_llama_adapter_from_the_environment():
@@ -153,12 +151,14 @@ def test_sends_a_two_call_turn_back_as_single_call_steps():
 # --- one_call_per_message -----------------------------------------------------------------
 
 
-def test_leaves_a_conversation_without_multi_call_turns_alone():
+def test_leaves_single_call_turns_alone_and_drops_an_empty_tool_call_list():
     single = assistant_message(turn_with(("a", "get_invoice", {"invoice_number": "1"})))
     conversation = [*MESSAGES, single, tool_message("a", {}), {"role": "assistant", "content": "x"}]
     out = one_call_per_message(conversation)
     assert out == conversation
     assert all(a is b for a, b in zip(out, conversation, strict=True))
+    message = {"role": "assistant", "content": "ANSWER: 1", "tool_calls": []}
+    assert one_call_per_message([message]) == [{"role": "assistant", "content": "ANSWER: 1"}]
 
 
 def test_splits_calls_and_pairs_each_with_its_result():
@@ -167,15 +167,23 @@ def test_splits_calls_and_pairs_each_with_its_result():
         ("b", "get_customer_orders", {"customer_number": "2"}),
         text="Looking both up.",
     )
-    conversation = [*MESSAGES, assistant_message(turn), tool_message("b", 2), tool_message("a", 1)]
+    tail = [user_message("and now?"), {"role": "assistant", "content": "ANSWER: 1"}]
+    conversation = [
+        *MESSAGES,
+        assistant_message(turn),
+        tool_message("b", 2),
+        tool_message("a", 1),
+        *tail,
+    ]
     before = copy.deepcopy(conversation)
     out = one_call_per_message(conversation)
     assert conversation == before  # the runner's copy is not changed
-    calls = [m for m in out if m["role"] == "assistant"]
+    calls = [m for m in out if m["role"] == "assistant" and m.get("tool_calls")]
     assert [m["tool_calls"][0]["id"] for m in calls] == ["a", "b"]
     assert [m["content"] for m in calls] == ["Looking both up.", None]
-    assert [m["role"] for m in out[2:]] == ["assistant", "tool", "assistant", "tool"]
+    assert [m["role"] for m in out[2:6]] == ["assistant", "tool", "assistant", "tool"]
     assert [m["tool_call_id"] for m in out if m["role"] == "tool"] == ["a", "b"]
+    assert out[-2:] == tail  # the conversation continues after the split turn
 
 
 def test_keeps_results_that_answer_no_call_and_calls_with_no_result():
@@ -193,25 +201,13 @@ def test_keeps_results_that_answer_no_call_and_calls_with_no_result():
     assert out[3] is stray and out[4] is duplicate
 
 
-def test_continues_after_a_split_turn():
-    turn = turn_with(("a", "get_invoice", {}), ("b", "get_invoice", {}))
-    tail = [user_message("and now?"), {"role": "assistant", "content": "ANSWER: 1"}]
-    conversation = [assistant_message(turn), tool_message("a", 1), tool_message("b", 2), *tail]
-    out = one_call_per_message(conversation)
-    assert out[-2:] == tail
-    assert len(out) == 6
-
-
-def test_drops_an_empty_tool_call_list():
-    message = {"role": "assistant", "content": "ANSWER: 1", "tool_calls": []}
-    assert one_call_per_message([message]) == [{"role": "assistant", "content": "ANSWER: 1"}]
-
-
 # --- parsing (the same code as Qwen's) ----------------------------------------------------
 
 
-def test_parses_a_tool_call():
-    turn = adapter_for(recorded("tool_call.json"))[0].complete(MESSAGES, TOOLS)
+def test_parses_tool_calls_and_keeps_stale_names_and_the_raw_response():
+    reply = recorded("tool_call.json")
+    adapter, _ = adapter_for(reply)
+    turn = adapter.complete(MESSAGES, TOOLS)
     [call] = turn.tool_calls
     assert (call.id, call.name, call.arguments) == (
         "chatcmpl-tool-3b1",
@@ -219,35 +215,21 @@ def test_parses_a_tool_call():
         {"invoice_number": "559790"},
     )
     assert (turn.text, turn.input_tokens, turn.output_tokens) == ("", 905, 21)
-
-
-def test_parses_two_tool_calls_in_one_turn():
-    turn = adapter_for(recorded("two_tool_calls.json"))[0].complete(MESSAGES, TOOLS)
-    assert [c.name for c in turn.tool_calls] == ["get_invoice", "get_customer_orders"]
-
-
-def test_keeps_a_stale_name_for_the_registry_to_reject():
-    turn = adapter_for(recorded("stale_name_call.json"))[0].complete(MESSAGES, TOOLS)
-    assert turn.tool_calls[0].arguments == {"invoice_no": "559790"}
-
-
-def test_parses_a_final_answer():
-    turn = adapter_for(recorded("final_answer.json"))[0].complete(MESSAGES, TOOLS)
-    assert turn.tool_calls == []
-    assert turn.text.endswith("ANSWER: 326.40")
-
-
-def test_keeps_an_unparsed_tool_call_as_text():
-    turn = adapter_for(recorded("unparsed_tool_call.json"))[0].complete(MESSAGES, TOOLS)
-    assert turn.tool_calls == []
-    assert turn.text.startswith("<|python_tag|>get_invoice(")
-
-
-def test_keeps_the_last_raw_response():
-    reply = recorded("tool_call.json")
-    adapter, _ = adapter_for(reply)
-    adapter.complete(MESSAGES, TOOLS)
     assert adapter.last_response is reply
+    two = adapter_for(recorded("two_tool_calls.json"))[0].complete(MESSAGES, TOOLS)
+    assert [c.name for c in two.tool_calls] == ["get_invoice", "get_customer_orders"]
+    # A stale v1 name is passed through, so the registry can reject it.
+    stale = adapter_for(recorded("stale_name_call.json"))[0].complete(MESSAGES, TOOLS)
+    assert stale.tool_calls[0].arguments == {"invoice_no": "559790"}
+
+
+def test_parses_a_final_answer_and_keeps_an_unparsed_call_as_text():
+    final = adapter_for(recorded("final_answer.json"))[0].complete(MESSAGES, TOOLS)
+    assert final.tool_calls == []
+    assert final.text.endswith("ANSWER: 326.40")
+    unparsed = adapter_for(recorded("unparsed_tool_call.json"))[0].complete(MESSAGES, TOOLS)
+    assert unparsed.tool_calls == []
+    assert unparsed.text.startswith("<|python_tag|>get_invoice(")
 
 
 @pytest.mark.parametrize("path", sorted(RESPONSES.glob("live_*.json")), ids=lambda p: p.name)
@@ -265,20 +247,17 @@ def status_error(cls, status: int):
     return cls(f"Error code: {status}", response=response, body=None)
 
 
-@pytest.mark.parametrize(
-    "error",
-    [
+def test_server_failures_become_infra_errors():
+    errors = [
         openai.APITimeoutError(request=REQUEST),
         openai.APIConnectionError(request=REQUEST),
         status_error(openai.InternalServerError, 503),
         status_error(openai.RateLimitError, 429),
-    ],
-    ids=["timeout", "connection", "503", "429"],
-)
-def test_server_failures_become_infra_errors(error):
-    adapter, _ = adapter_for(error)
-    with pytest.raises(InfraError, match=type(error).__name__):
-        adapter.complete(MESSAGES, TOOLS)
+    ]
+    for error in errors:
+        adapter, _ = adapter_for(error)
+        with pytest.raises(InfraError, match=type(error).__name__):
+            adapter.complete(MESSAGES, TOOLS)
 
 
 def test_a_bad_request_is_a_bug_not_an_infra_error():
