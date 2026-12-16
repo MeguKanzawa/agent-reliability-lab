@@ -269,6 +269,9 @@ def test_the_dollar_choice_appears_when_a_model_has_a_price(app, tmp_path, monke
     assert measures == ["tokens", "usd"]
     columns = [column for frame in app.dataframe for column in frame.value.columns]
     assert "total_cost_usd" in columns
+    app.toggle(key="only_failed").set_value(False).run()  # list every trial, not only failures
+    app.selectbox(key="trial").set_value("sample:qwen3.5-4b:sample-invoice_total:baseline:r0").run()
+    assert "0.00200 USD" in " ".join(caption.value for caption in app.caption)  # the trace's cost
 
 
 def test_trials_without_a_score_are_left_out_of_the_charts(app, tmp_path):
