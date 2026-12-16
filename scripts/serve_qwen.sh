@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start a vLLM server for Qwen3.5-4B (Person B's model). Run it on a GPU machine (a free Colab
+# Start a vLLM server for Qwen3.5-4B. Run it on a GPU machine (a free Colab
 # T4, or the course cluster) where vLLM is installed, not in this project's env.
 # docs/qwen_server.md has the full walkthrough.
 #

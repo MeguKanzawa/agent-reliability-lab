@@ -150,9 +150,7 @@ class RecordingAdapter:
 def fake_module(monkeypatch):
     module = types.SimpleNamespace(RecordingAdapter=RecordingAdapter)
     monkeypatch.setitem(sys.modules, "fake_adapter_module", module)
-    monkeypatch.setitem(
-        config_module.ADAPTERS, "qwen", ("fake_adapter_module", "RecordingAdapter", "test")
-    )
+    monkeypatch.setitem(config_module.ADAPTERS, "qwen", ("fake_adapter_module", "RecordingAdapter"))
 
 
 def test_build_adapter_passes_settings_and_environment(fake_module):
@@ -182,8 +180,8 @@ def test_build_adapter_leaves_unset_variables_as_none(fake_module):
 
 
 def test_build_adapter_explains_a_missing_adapter_module(monkeypatch):
-    monkeypatch.setitem(config_module.ADAPTERS, "llama", ("arl.models.nope", "X", "Person A"))
-    with pytest.raises(RuntimeError, match="does not exist yet \\(Person A writes it\\)"):
+    monkeypatch.setitem(config_module.ADAPTERS, "llama", ("arl.models.nope", "X"))
+    with pytest.raises(RuntimeError, match="arl.models.nope does not exist"):
         build_adapter("llama", ModelSettings(adapter="llama", model_id="m"), env={})
 
 

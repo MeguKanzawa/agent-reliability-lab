@@ -1,6 +1,7 @@
 """The 4 retail tools, in two interface versions.
 
-Day-1 contract (Person B -> Person A). Change it only in a pull request both owners approve.
+Shared contract between the agent side and the scoring side. Change it only in a pull request
+both authors approve.
 
 v1 is the original interface. v2 renames exactly one parameter per tool (RENAMES) and changes
 nothing else: each v2 model is generated from its v1 model by renaming fields, so types,

@@ -28,6 +28,7 @@ from typing import Any
 from arl.agents.prompts import ANSWER_PREFIX, ANSWER_SEPARATOR
 from arl.data.tasks import Task
 
+# Money answers may be off by up to one penny, so a model that rounds differently still passes.
 MONEY_TOLERANCE = 0.01
 
 # An ANSWER line, possibly wrapped in markdown (**ANSWER:**, `ANSWER:`, "> ANSWER:", "- ANSWER:").
@@ -35,6 +36,8 @@ _ANSWER_LINE = re.compile(
     rf"^[\s>*_`#-]*{re.escape(ANSWER_PREFIX.rstrip(':'))}[*_`]*\s*:[*_`]*\s*(?P<answer>.*?)[*_`\s]*$",
     re.IGNORECASE | re.MULTILINE,
 )
+# One number: optional minus, digits with optional thousands commas, optional decimals; or a
+# bare ".5". Currency signs and words around it are simply not matched.
 _NUMBER = re.compile(r"-?\d[\d,]*(?:\.\d+)?|-?\.\d+")
 # 5 digits plus up to 2 letters: 3,791 of the 3,798 codes in the clean data, and every code
 # that is a top-products reference (tests/test_graders.py checks the committed task files).
@@ -57,6 +60,8 @@ def extract_answer(text: str | None) -> str | None:
     """The text after the last "ANSWER:" line, or None if there is no such line."""
     if not text:
         return None
+    # The last line wins: a model that drafts an answer and then corrects it is graded on the
+    # correction.
     matches = list(_ANSWER_LINE.finditer(text))
     return matches[-1].group("answer").strip() if matches else None
 
@@ -69,6 +74,7 @@ def split_values(answer: str) -> list[str]:
 def parse_number(value: str) -> float | None:
     """The single number in `value` ("£1,921.37" -> 1921.37), or None if it holds 0 or 2+."""
     numbers = _NUMBER.findall(value)
+    # Two numbers ("326.40 or 330.00") is a hedge, not an answer, so it is rejected.
     if len(numbers) != 1:
         return None
     return float(numbers[0].replace(",", ""))
@@ -80,6 +86,8 @@ def parse_codes(value: str) -> set[str]:
 
 
 def _normalize_text(value: str) -> str:
+    """`value` in a form that ignores case, punctuation, extra spaces and a leading "the", so
+    "The United Kingdom." and "united kingdom" compare equal."""
     text = re.sub(r"[^\w\s]", " ", value.casefold())
     text = re.sub(r"^the\s+", "", text.strip())
     return " ".join(text.split())
@@ -89,9 +97,15 @@ def _normalize_text(value: str) -> str:
 
 
 def _compare(value: str, expected: Any) -> str | None:
-    """None if `value` matches `expected`, else why not. The rule follows expected's type."""
+    """None if `value` matches `expected`, else why not. The rule follows expected's type.
+
+    Raises TypeError for a reference type no task uses (bool, list, None), so a bad task file
+    fails loudly instead of grading every answer wrong.
+    """
+    # bool is a subclass of int in Python, so it must be ruled out before the int check.
     if isinstance(expected, bool):
         raise TypeError("boolean references are not supported")
+    # Counts (quantities, orders): exact match.
     if isinstance(expected, int):
         number = parse_number(value)
         if number is None:
@@ -99,6 +113,7 @@ def _compare(value: str, expected: Any) -> str | None:
         if number != expected:
             return f"expected {expected}, got {number:g}"
         return None
+    # Money: within a penny. The 1e-9 absorbs float error, so 326.41 vs 326.40 still passes.
     if isinstance(expected, float):
         number = parse_number(value)
         if number is None:
@@ -106,6 +121,7 @@ def _compare(value: str, expected: Any) -> str | None:
         if abs(number - expected) > MONEY_TOLERANCE + 1e-9:
             return f"expected {expected:.2f}, got {number:.2f}"
         return None
+    # Text (a country, a customer ID): equal after normalizing.
     if isinstance(expected, str):
         if _normalize_text(value) != _normalize_text(expected):
             return f"expected {expected!r}, got {value!r}"
@@ -114,6 +130,7 @@ def _compare(value: str, expected: Any) -> str | None:
 
 
 def _single(reference: dict[str, Any]) -> Any:
+    """The only value of a one-field reference. Raises ValueError if there are more fields."""
     if len(reference) != 1:
         raise ValueError(f"this grader needs a reference with one field, got {list(reference)}")
     return next(iter(reference.values()))
@@ -123,25 +140,33 @@ def _single(reference: dict[str, Any]) -> Any:
 
 
 def grade_number(answer: str, reference: dict[str, Any]) -> str | None:
+    """One money value, within MONEY_TOLERANCE. None if correct, else why not."""
     return _compare(answer, float(_single(reference)))
 
 
 def grade_integer(answer: str, reference: dict[str, Any]) -> str | None:
+    """One whole number, exactly. None if correct, else why not."""
     return _compare(answer, int(_single(reference)))
 
 
 def grade_set(answer: str, reference: dict[str, Any]) -> str | None:
+    """The same stock codes as the reference, in any order, with nothing extra. Descriptions
+    next to the codes are ignored. None if correct, else which codes are missing or extra."""
     expected = {str(code).upper() for code in _single(reference)}
     found = parse_codes(answer)
     if found == expected:
         return None
+    # Name both sides of the difference, so the trace explorer shows exactly what went wrong.
     missing, extra = sorted(expected - found), sorted(found - expected)
     parts = [f"missing {missing}" if missing else "", f"extra {extra}" if extra else ""]
     return "codes differ: " + ", ".join(p for p in parts if p)
 
 
 def grade_fields(answer: str, reference: dict[str, Any]) -> str | None:
+    """One value per reference field, in the reference's order, each compared by its type.
+    None if all match, else the first field that does not."""
     values = split_values(answer)
+    # A wrong count means the values cannot be paired with fields, so stop before comparing.
     if len(values) != len(reference):
         return f"expected {len(reference)} values separated by '|', got {len(values)}"
     for (field, expected), value in zip(reference.items(), values, strict=True):
@@ -151,6 +176,7 @@ def grade_fields(answer: str, reference: dict[str, Any]) -> str | None:
     return None
 
 
+# The grader name a task stores in its `grader` field -> the function that applies it.
 GRADERS: dict[str, Callable[[str, dict[str, Any]], str | None]] = {
     "number": grade_number,
     "integer": grade_integer,
@@ -160,10 +186,15 @@ GRADERS: dict[str, Callable[[str, dict[str, Any]], str | None]] = {
 
 
 def grade(task: Task, final_answer: str | None) -> Grade:
-    """Grade the model's final text against the task's reference."""
+    """Grade the model's final text against the task's reference.
+
+    Raises ValueError if the task names a grader that does not exist: that is a bug in the
+    task file, not a wrong answer.
+    """
     if task.grader not in GRADERS:
         raise ValueError(f"{task.task_id}: unknown grader {task.grader!r}")
-    if final_answer is None:
+    # The checks go from "nothing to grade" to "graded", so every rejection says why.
+    if final_answer is None:  # the trial stopped before the model answered
         return Grade(False, "no final answer")
     answer = extract_answer(final_answer)
     if answer is None:
@@ -181,7 +212,7 @@ def format_value(value: Any) -> str:
     """One reference value written the way the prompt asks: money with 2 decimals."""
     if isinstance(value, float):
         return f"{value:.2f}"
-    if isinstance(value, list):
+    if isinstance(value, list):  # stock codes, comma-separated
         return ", ".join(str(v) for v in value)
     return str(value)
 

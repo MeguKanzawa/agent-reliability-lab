@@ -100,11 +100,11 @@ def load_models(path: str | Path = MODELS_FILE) -> dict[str, ModelSettings]:
         raise ValueError(f"{path}: {err}") from err
 
 
-# adapter kind -> (module, class, owner)
+# adapter kind -> (module, class)
 ADAPTERS = {
-    "qwen": ("arl.models.qwen_adapter", "QwenAdapter", "Person B"),
-    "llama": ("arl.models.llama_adapter", "LlamaAdapter", "Person A"),
-    "anthropic": ("arl.models.anthropic_adapter", "AnthropicAdapter", "Person B"),
+    "qwen": ("arl.models.qwen_adapter", "QwenAdapter"),
+    "llama": ("arl.models.llama_adapter", "LlamaAdapter"),
+    "anthropic": ("arl.models.anthropic_adapter", "AnthropicAdapter"),
 }
 
 
@@ -117,13 +117,13 @@ def build_adapter(
     base_url, api_key and timeout_s, plus its own `options`. The URL and key are read from
     the environment variables the entry names.
     """
-    module_name, class_name, owner = ADAPTERS[settings.adapter]
+    module_name, class_name = ADAPTERS[settings.adapter]
     try:
         module = importlib.import_module(module_name)
     except ModuleNotFoundError as err:
         if err.name != module_name:
             raise
-        raise RuntimeError(f"{module_name} does not exist yet ({owner} writes it)") from err
+        raise RuntimeError(f"{module_name} does not exist") from err
     adapter_class = getattr(module, class_name)
     return adapter_class(
         name=name,

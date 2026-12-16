@@ -1,6 +1,7 @@
 """The model interface: every provider sits behind one ModelAdapter.
 
-Day-1 contract (Person B -> Person A). Change it only in a pull request both owners approve.
+Shared contract between the agent side and the scoring side. Change it only in a pull request
+both authors approve.
 
 Messages use the OpenAI Chat Completions shape. Every OpenAI-compatible server accepts it
 (vLLM included), so a trace saves the conversation exactly as it was sent:

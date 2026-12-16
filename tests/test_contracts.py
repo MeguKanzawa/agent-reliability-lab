@@ -1,7 +1,7 @@
 """Checks that the day-1 contract files and the sample fixtures agree with each other.
 
-When Person A implements arl.data.queries, test_queries_reproduce_recorded_results stops
-skipping and checks the real functions against tests/fixtures/tool_results_sample.json.
+test_queries_reproduce_recorded_results checks the real arl.data.queries functions against
+tests/fixtures/tool_results_sample.json.
 """
 
 from __future__ import annotations

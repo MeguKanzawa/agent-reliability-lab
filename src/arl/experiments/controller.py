@@ -80,7 +80,7 @@ def make_trial_id(run: str, model: str, task_id: str, condition: Condition, repe
 
 def handlers_for(config: RunConfig) -> dict[str, Handler]:
     """The tool handlers for a run: the recorded results if the config names a file, else
-    Person A's query functions on the cleaned data (cleaning the raw file takes ~30 s)."""
+    the arl.data.queries functions on the cleaned data (cleaning the raw file takes ~30 s)."""
     if config.recorded_tools is not None:
         return recorded_handlers(config.recorded_tools)
     df, _ = clean(load_raw(config.data_file))

@@ -17,7 +17,6 @@ from arl.dashboard import charts, views
 from arl.data.loader import PROJECT_ROOT
 from arl.evaluation import metrics
 from arl.evaluation.labels import FailureLabel
-from arl.models.fake import FakeAdapter, call, say
 from arl.storage.repository import ResultsRepository
 from arl.storage.schema import TraceRecord
 
@@ -78,13 +77,13 @@ def test_filters_keep_only_the_chosen_rows():
 
 
 def test_chart_rows_match_the_metrics_trials_frame():
-    """The charts get the same numbers from the app as from Person A's metrics.load_run()."""
+    """The charts get the same numbers from the app as from metrics.load_run()."""
     trials = sample_trials()
     everything = views.Filters(
         sorted(trials["model"].unique()), views.CONDITION_ORDER, sorted(trials["template"].unique())
     )
     ours = views.chart_rows(trials, everything).sort_values("trial_id", ignore_index=True)
-    theirs = metrics.load_run(views.SAMPLE_RUN, views.CONFIGS_DIR)
+    theirs = metrics.load_run(views.SAMPLE_RUN, PROJECT_ROOT / "configs")
     theirs = theirs.sort_values("trial_id", ignore_index=True)
     columns = ["trial_id", "model", "condition", "template", "success", "failure_label"]
     columns += ["infra", "tokens", "latency_s", "cost_usd", "retries_used"]
@@ -317,41 +316,11 @@ def test_filtering_out_the_open_trial_keeps_the_app_working(app):
     assert app.selectbox(key="trial").value.startswith("sample:qwen3.5-4b:")
 
 
-def test_run_one_task_live(app, monkeypatch):
-    fake = FakeAdapter([call("get_invoice", invoice_no="559790"), say("ANSWER: 326.40")])
-    monkeypatch.setattr(views, "build_adapter", lambda name, settings: fake)
+def test_the_dashboard_only_replays_saved_runs(app):
     app.run()
-    assert app.selectbox(key="live_config").value == "sample"
-    app.button(key="live_run").click().run()
-    assert not app.exception
     experiment = app.tabs[0]
-    metrics = {m.label: m.value for m in experiment.metric}
-    assert metrics["Stop reason"] == "answered"
-    assert metrics["Model calls"] == "2"
-    assert any("326.4" in code.value for code in experiment.code)  # the reference answer
-
-
-def test_a_failed_live_run_shows_the_error(app, monkeypatch):
-    def missing(name, settings):
-        raise RuntimeError("arl.models.llama_adapter does not exist yet")
-
-    monkeypatch.setattr(views, "build_adapter", missing)
-    app.run()
-    app.selectbox(key="live_model").set_value("llama3.2-3b").run()
-    app.button(key="live_run").click().run()
-    assert "does not exist yet" in app.tabs[0].error[0].value
-
-
-def test_live_needs_the_config_tasks_file(app, monkeypatch, tmp_path):
-    configs = tmp_path / "configs"
-    configs.mkdir()
-    sample = (views.CONFIGS_DIR / "sample.toml").read_text()
-    missing = sample.replace("tests/fixtures/tasks_sample.jsonl", "data/not_built.jsonl")
-    (configs / "later.toml").write_text(missing)
-    monkeypatch.setattr(views, "CONFIGS_DIR", configs)
-    app.run()
-    assert app.selectbox(key="live_config").value == "later"
-    assert any("does not exist yet" in info.value for info in app.tabs[0].info)
+    assert any("no model is called" in caption.value for caption in experiment.caption)
+    assert not app.button  # no "Run LIVE" button: nothing on the page calls a model
 
 
 def test_the_data_tab_loads_the_cleaned_data_on_request(app, monkeypatch, tmp_path):

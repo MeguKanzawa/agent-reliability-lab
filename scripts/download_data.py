@@ -21,6 +21,7 @@ from arl.data.schema import DATASET_SHA256, DATASET_URL, RAW_FILENAME
 def download(url: str, target: Path) -> None:
     """Download the zip at `url` and extract only RAW_FILENAME to `target`."""
     target.parent.mkdir(parents=True, exist_ok=True)
+    # The zip goes to a temporary folder that is deleted afterwards; only the .xlsx is kept.
     with tempfile.TemporaryDirectory() as tmp:
         zip_path = Path(tmp) / "online_retail.zip"
         print(f"Downloading {url} ...")
@@ -29,12 +30,14 @@ def download(url: str, target: Path) -> None:
         with zipfile.ZipFile(zip_path) as archive:
             if RAW_FILENAME not in archive.namelist():
                 raise RuntimeError(f"{RAW_FILENAME} not in the zip: {archive.namelist()}")
-            # Copy the one member we need instead of extractall, so no other path is written.
+            # Copy the one member needed instead of extractall, so no other path is written.
             with archive.open(RAW_FILENAME) as src, target.open("wb") as dst:
                 shutil.copyfileobj(src, dst)
 
 
 def main() -> int:
+    """Download and verify the raw file. Returns the exit code: 0 on success, 1 on a bad hash."""
+    # Already downloaded: check it, but never overwrite a file that may have been edited.
     if RAW_PATH.is_file():
         if file_sha256(RAW_PATH) == DATASET_SHA256:
             print(f"{RAW_PATH} is already present and its hash matches.")
@@ -47,6 +50,7 @@ def main() -> int:
 
     download(DATASET_URL, RAW_PATH)
     actual = file_sha256(RAW_PATH)
+    # A wrong hash means a changed or broken download: delete it so it is never used.
     if actual != DATASET_SHA256:
         RAW_PATH.unlink()
         print(f"Downloaded file has SHA-256 {actual}, expected {DATASET_SHA256}.", file=sys.stderr)

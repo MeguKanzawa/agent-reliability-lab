@@ -1,6 +1,7 @@
 """The system prompt: the same text in every condition.
 
-Day-1 contract (Person B -> Person A): ANSWER_PREFIX is how the graders find the answer.
+Shared contract between the agent side and the scoring side: ANSWER_PREFIX is how the graders
+find the answer.
 
 The prompt carries tool usage examples written for the v1 interface. Under BASELINE they match
 the tools. Under STRESS and RECOVERY the tools are v2, so the examples are stale, like API docs

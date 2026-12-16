@@ -1,6 +1,6 @@
 # Running Qwen3.5-4B for the experiments
 
-Person B runs [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) with vLLM and points the project at it with `QWEN_BASE_URL`. It is served the same way as Llama (`docs/llama_server.md`): open weights, self-hosted, no API key and no bill. The weights are not gated, so no Hugging Face token is needed. The adapter is `src/arl/models/qwen_adapter.py`.
+The project runs [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) with vLLM and points the project at it with `QWEN_BASE_URL`. It is served the same way as Llama (`docs/llama_server.md`): open weights, self-hosted, no API key and no bill. The weights are not gated, so no Hugging Face token is needed. The adapter is `src/arl/models/qwen_adapter.py`.
 
 ## Google Colab: what the reported run uses
 

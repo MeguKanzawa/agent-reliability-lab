@@ -5,7 +5,7 @@ fail the enforced Pydantic model (a stale parameter name, a wrong type, a value 
 an extra field). Invalid calls raise ToolValidationError; its feedback() is the structured
 error the model receives in the RECOVERY condition.
 
-A valid call runs a handler: in production, Person A's query function for that tool, bound
+A valid call runs a handler: in production, the arl.data.queries function for that tool, bound
 to the clean DataFrame (query_handlers). A handler that raises LookupError means the ID does
 not exist; that is a valid call, so the model gets a "not_found" result, not an error.
 """
@@ -144,7 +144,7 @@ def _problems(err: ValidationError) -> list[str]:
 
 
 def query_handlers(df: pd.DataFrame) -> dict[str, Handler]:
-    """The production handlers: Person A's query functions, bound to the clean DataFrame."""
+    """The production handlers: the arl.data.queries functions, bound to the clean DataFrame."""
     return {name: partial(getattr(queries, name), df) for name in TOOL_NAMES}
 
 

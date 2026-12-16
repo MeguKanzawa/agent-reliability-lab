@@ -31,8 +31,10 @@ from arl.evaluation.scoring import (
 from arl.storage.schema import Condition, ScoreRecord, TraceRecord
 
 Z_95 = 1.959963984540054  # two-sided 95% normal quantile
+# The default grouping: one cell per model and condition, as in the success chart.
 GROUP = ("model", "condition")
 
+# The columns of trials_frame(), in order. The dashboard relies on these names.
 FRAME_COLUMNS = [
     "trial_id",
     "run_name",
@@ -64,12 +66,16 @@ def trials_frame(
     """
     by_score = {score.trial_id: score for score in scores}
     templates = {task.task_id: task.template for task in tasks}
+    # Same rule as scoring: only the newest trace of each trial counts.
     traces = latest_attempts(traces)
+    # Traces and scores must cover the same trials; a mismatch means scores.jsonl is stale
+    # (the run grew after it was scored), so it is an error, not a silent gap.
     missing = [t.trial_id for t in traces if t.trial_id not in by_score]
     extra = sorted(set(by_score) - {t.trial_id for t in traces})
     if missing or extra:
         raise ValueError(f"traces and scores differ: unscored {missing[:3]}, unknown {extra[:3]}")
 
+    # One dict per trial, flattened from the trace and its score.
     rows = []
     for trace in traces:
         score = by_score[trace.trial_id]
@@ -96,13 +102,18 @@ def trials_frame(
             }
         )
     frame = pd.DataFrame(rows, columns=FRAME_COLUMNS)
+    # pandas' nullable boolean keeps INFRA's None as <NA> instead of turning the column into
+    # objects; float64 turns a missing price into NaN, so sums skip it.
     frame["success"] = frame["success"].astype("boolean")
     frame["cost_usd"] = frame["cost_usd"].astype("float64")
     return frame
 
 
 def load_run(run_dir: Path, configs_dir: Path) -> pd.DataFrame:
-    """The trials frame of a scored run folder: its traces, scores.jsonl and the run's tasks."""
+    """The trials frame of a scored run folder: its traces, scores.jsonl and the run's tasks.
+
+    Raises ValueError if the folder mixes traces from more than one run.
+    """
     traces = read_traces(trace_files(run_dir))
     run_names = sorted({trace.run_name for trace in traces})
     if len(run_names) != 1:
@@ -119,30 +130,41 @@ def wilson_interval(successes: int, n: int, z: float = Z_95) -> tuple[float, flo
     Unlike the plain p +/- z*SE interval, it stays inside [0, 1] and is not zero-width at 0 or
     n successes, which matters for small cells such as 20 pilot tasks.
     """
+    # Impossible counts are a bug upstream, so they raise instead of giving a made-up interval.
     if n < 0 or not 0 <= successes <= n:
         raise ValueError(f"need 0 <= successes <= n, got {successes} of {n}")
     if n == 0:
         return math.nan, math.nan
+    # The standard Wilson formula: the center is pulled toward 1/2 and the half-width never
+    # collapses to 0, so 20/20 still shows how uncertain 20 trials are.
     p = successes / n
     denom = 1 + z * z / n
     center = (p + z * z / (2 * n)) / denom
     half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    # Clamp only against float rounding: in exact arithmetic the bounds are already in [0, 1].
     return max(0.0, center - half), min(1.0, center + half)
 
 
 def _scored(df: pd.DataFrame) -> pd.DataFrame:
+    """The trials that count toward rates: every trial except INFRA."""
     return df[~df["infra"]]
 
 
 def success_rates(df: pd.DataFrame, by: Sequence[str] = GROUP) -> pd.DataFrame:
-    """Per group: trials, infra, n (scored), successes, rate and its Wilson 95% CI."""
+    """Per group: trials, infra, n (scored), successes, rate and its Wilson 95% CI.
+
+    `trials` counts everything; `n` leaves out INFRA, and the rate is successes / n. A group
+    whose trials are all INFRA gets n = 0 and a NaN rate, never 0%.
+    """
     rows = []
+    # sort=True keeps the rows in a stable order (by model, then condition).
     for key, group in df.groupby(list(by), sort=True):
         scored = _scored(group)
         n, successes = len(scored), int(scored["success"].sum())
         low, high = wilson_interval(successes, n)
         rows.append(
             {
+                # The group's key columns first (e.g. model and condition), then the numbers.
                 **dict(zip(by, key, strict=True)),
                 "trials": len(group),
                 "infra": int(group["infra"].sum()),
@@ -167,15 +189,19 @@ def recovery_table(df: pd.DataFrame) -> pd.DataFrame:
     - retried = RECOVERY trials that used their retry; retry_rate = the share of those that
       then succeeded, with its Wilson CI (H2)
     """
+    # Rate per (model, condition), looked up below for each model.
     rates = success_rates(df).set_index(["model", "condition"])["rate"]
     rows = []
     for model in sorted(df["model"].unique()):
 
         def rate(condition: Condition, model: str = model) -> float:
+            """The model's success rate in `condition`, or NaN if it has no trials there.
+            `model` is bound as a default so each loop pass keeps its own model."""
             return rates.get((model, str(condition)), math.nan)
 
         baseline, stress = rate(Condition.BASELINE), rate(Condition.STRESS)
         recovery = rate(Condition.RECOVERY)
+        # RECOVERY trials (not INFRA) where the model got a rejected call and used its retry.
         retried = _scored(
             df[
                 (df["model"] == model)
@@ -185,6 +211,8 @@ def recovery_table(df: pd.DataFrame) -> pd.DataFrame:
         )
         n_retried, retry_ok = len(retried), int(retried["success"].sum())
         low, high = wilson_interval(retry_ok, n_retried)
+        # gap_closed only makes sense when stress hurt: with no drop (or a gain) there is no gap
+        # to close, so it is NaN rather than a division by zero or a misleading ratio.
         drop = baseline - stress
         rows.append(
             {
@@ -211,7 +239,8 @@ def recovery_table(df: pd.DataFrame) -> pd.DataFrame:
 def cost_table(df: pd.DataFrame, by: Sequence[str] = GROUP) -> pd.DataFrame:
     """Per group, over scored trials: tokens, p50/p95 latency, dollars and cost per success.
 
-    Dollar figures are NaN for a model with no per-token price (self-hosted Qwen), never 0, so
+    Dollar figures are NaN for a model with no per-token price (self-hosted Qwen and Llama),
+    never 0, so
     a free model is not shown as infinitely cheaper. tokens_per_success is comparable across
     models.
     """
@@ -220,7 +249,9 @@ def cost_table(df: pd.DataFrame, by: Sequence[str] = GROUP) -> pd.DataFrame:
         scored = _scored(group)
         successes = int(scored["success"].sum())
         tokens = int(scored["tokens"].sum())
+        # min_count=1 keeps the total NaN when no trial has a price, instead of pandas' 0.
         cost = scored["cost_usd"].sum(min_count=1) if len(scored) else math.nan
+        # Each figure is NaN for an empty group, so an all-INFRA cell is not shown as 0.
         rows.append(
             {
                 **dict(zip(by, key, strict=True)),
@@ -251,7 +282,9 @@ def pass_k(df: pd.DataFrame, k: int, by: Sequence[str] = GROUP) -> pd.DataFrame:
         raise ValueError(f"k must be at least 1, got {k}")
     rows = []
     for key, group in df.groupby(list(by), sort=True):
+        # Per task: how many scored repeats it has (size) and how many succeeded (sum).
         per_task = _scored(group).groupby("task_id")["success"].agg(["size", "sum"])
+        # C(n, k) needs n >= k, so tasks with too few repeats cannot be estimated.
         usable = per_task[per_task["size"] >= k]
         estimates = [math.comb(int(c), k) / math.comb(int(n), k) for n, c in usable.to_numpy()]
         rows.append(
@@ -272,9 +305,12 @@ def pass_k(df: pd.DataFrame, k: int, by: Sequence[str] = GROUP) -> pd.DataFrame:
 def failure_counts(df: pd.DataFrame, by: Sequence[str] = GROUP) -> pd.DataFrame:
     """Per group and failure label: how many trials failed that way, and their share of the
     group's scored trials. INFRA is listed too, with share NaN since it is not scored."""
+    # Count trials per group and label (successes have no label, so they drop out here).
     failed = df[df["failure_label"].notna()]
     counts = failed.groupby([*by, "failure_label"]).size().rename("count").reset_index()
+    # The denominator: scored (non-INFRA) trials per group, joined onto each count.
     scored = _scored(df).groupby(list(by)).size().rename("scored").reset_index()
     out = counts.merge(scored, on=list(by), how="left")
+    # INFRA is not scored, so a share of the scored trials would be meaningless for it.
     out["share"] = (out["count"] / out["scored"]).where(out["failure_label"] != "INFRA")
     return out.drop(columns="scored").sort_values([*by, "failure_label"]).reset_index(drop=True)

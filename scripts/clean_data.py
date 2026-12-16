@@ -16,11 +16,14 @@ from arl.dashboard.charts import revenue_by_month
 from arl.data.loader import PROJECT_ROOT, RAW_PATH, load_raw
 from arl.data.processor import clean
 
+# Both outputs are committed under results/final, so the app can show them without raw data.
 REPORT_PATH = PROJECT_ROOT / "results" / "final" / "cleaning_report.csv"
 REVENUE_PATH = PROJECT_ROOT / "results" / "final" / "revenue_by_month.csv"
 
 
 def main() -> int:
+    """Clean the raw file, save the two CSVs and print a summary. Returns the exit code."""
+    # INFO level, so clean() prints its per-step row counts.
     logging.basicConfig(level=logging.INFO, format="%(message)s")
     df, report = clean(load_raw(RAW_PATH))
 
@@ -28,6 +31,7 @@ def main() -> int:
     report.to_csv(REPORT_PATH, index=False)
     revenue_by_month(df).to_csv(REVENUE_PATH, index=False)
 
+    # Summary for the terminal: the step table, then the size of the clean data.
     print()
     print(report.to_string(index=False))
     print()
