@@ -18,13 +18,16 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 import pandas as pd
 
 from arl.agents.prompts import ANSWER_PREFIX
 from arl.agents.tools import RENAMES
+from arl.data.loader import PROJECT_ROOT
 from arl.data.tasks import Task
 from arl.evaluation.graders import extract_answer, grade
+from arl.evaluation.scoring import tasks_for_run
 from arl.storage.schema import Condition, ScoreRecord, StopReason, ToolCallRecord, TraceRecord
 
 CONDITION_ORDER = [condition.value for condition in Condition]
@@ -38,6 +41,12 @@ COLUMNS = {  # the summary's columns, as the table prints them
     "name_fixed": "old name fixed",
     "tokens": "tokens / trial",
 }
+
+
+def run_tasks(run_name: str, configs_dir: Path = PROJECT_ROOT / "configs") -> dict[str, Task]:
+    """A run's tasks by task_id, found as scripts/score_run.py finds them: from the config
+    whose `name` is the run's name. Raises LookupError if no config has that name."""
+    return {task.task_id: task for task in tasks_for_run(run_name, configs_dir)}
 
 
 def old_names(call: ToolCallRecord) -> set[str]:
