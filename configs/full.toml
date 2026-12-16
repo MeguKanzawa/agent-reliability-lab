@@ -1,10 +1,10 @@
-# Full run: 100 tasks x 2 models x 3 conditions = 600 trials. Generated with a different seed than the pilot.
+# Full run: 100 tasks x 3 models x 3 conditions = 900 trials. Generated with a different seed than the pilot.
 name = "full"
 seed = 42
 tasks_file = "data/tasks_final.jsonl"
 n_tasks = 100
 repeats = 1
-models = ["qwen3.5-4b", "llama3.2-3b"]
+models = ["qwen3.5-4b", "llama3.2-3b", "fable-5.2"]
 conditions = ["baseline", "stress", "recovery"]
 max_steps = 6
 output_dir = "results/final"

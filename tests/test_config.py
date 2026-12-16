@@ -39,13 +39,21 @@ def write(tmp_path, text: str):
 # --- the real config files ----------------------------------------------------------------
 
 
+OPEN_MODELS = ["qwen3.5-4b", "llama3.2-3b"]
+
+
 @pytest.mark.parametrize(
-    ("name", "n_tasks", "repeats"), [("pilot", 20, 3), ("full", 100, 1), ("sample", 5, 1)]
+    ("name", "n_tasks", "repeats", "models"),
+    [
+        ("pilot", 20, 3, OPEN_MODELS),
+        ("full", 100, 1, [*OPEN_MODELS, "fable-5.2"]),  # the reference model: final run only
+        ("sample", 5, 1, OPEN_MODELS),
+    ],
 )
-def test_project_configs_load(name, n_tasks, repeats):
+def test_project_configs_load(name, n_tasks, repeats, models):
     config = load_config(CONFIGS / f"{name}.toml")
     assert (config.name, config.n_tasks, config.repeats) == (name, n_tasks, repeats)
-    assert config.models == ["qwen3.5-4b", "llama3.2-3b"]
+    assert config.models == models
     assert config.conditions == [Condition.BASELINE, Condition.STRESS, Condition.RECOVERY]
     assert config.tasks_file.is_absolute()
 
