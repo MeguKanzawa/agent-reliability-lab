@@ -132,8 +132,5 @@ def clean_fixture():
 @pytest.mark.parametrize("record", RECORDED, ids=lambda r: f"{r['tool']}-{r['args']}")
 def test_queries_reproduce_recorded_results(clean_fixture, record):
     function = getattr(queries, record["tool"])
-    try:
-        result = function(clean_fixture, **record["args"])
-    except NotImplementedError:
-        pytest.skip("arl.data.queries is still a stub")
+    result = function(clean_fixture, **record["args"])
     assert json.loads(json.dumps(result)) == record["result"]

@@ -325,7 +325,7 @@ def sidebar_filters(trials: pd.DataFrame, run_label: str) -> Filters:
 def experiment_tab(run_dir: Path, trials: pd.DataFrame) -> None:
     st.subheader("The experiment")
     st.markdown(
-        "Two models answer questions about the UCI Online Retail data by calling 4 tools. "
+        "Each model answers questions about the UCI Online Retail data by calling 4 tools. "
         "From interface v1 to v2, one parameter of each tool is renamed; its meaning stays "
         "the same. Each task runs under 3 conditions:"
     )

@@ -129,7 +129,7 @@ def test_specs_follow_the_shown_version(spy):
 
 
 def test_validation_follows_the_enforced_version(spy):
-    registry = ToolRegistry(spy, shown="v1", enforced="v2")  # option B: a stale client
+    registry = ToolRegistry(spy, shown="v1", enforced="v2")  # "stale schema" mode: a stale client
     with pytest.raises(ToolValidationError):
         registry.execute(ToolCall("c1", "get_invoice", {"invoice_no": "559790"}))
     assert registry.validate(ToolCall("c2", "get_invoice", {"invoice_number": "559790"})) == {

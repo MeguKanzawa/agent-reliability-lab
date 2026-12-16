@@ -8,8 +8,8 @@
 BASELINE and STRESS differ only in the interface version. STRESS and RECOVERY differ only in
 the retry budget. tests/test_perturb.py checks both.
 
-mode="stale_schema" is option B of fix 2: the model is shown v1 (an out-of-date client) while
-the tools enforce v2. It is kept as a one-line alternative; the default is option A.
+mode="stale_schema" is an alternative: the model is shown v1 (an out-of-date client) while the
+tools enforce v2. The runs use the default, mode="stale_docs", shown in the table above.
 """
 
 from __future__ import annotations
@@ -39,7 +39,7 @@ class PerturbationEngine:
     """Turns a condition into a TrialSetup.
 
     Args:
-        mode: "stale_docs" (option A, default) or "stale_schema" (option B).
+        mode: "stale_docs" (the default, used in the runs) or "stale_schema".
         recovery_retries: The retry budget under RECOVERY. The experiment uses 1.
     """
 

@@ -9,9 +9,9 @@ formats, limits and descriptions stay identical. tests/test_tools.py checks that
 Schemas differ only in the renamed keys. That is the answer to "how do you know v2 means the
 same as v1?".
 
-What the model sees per condition is set in arl.experiments.perturb. In short (fix 2, option A
-"stale docs"): the system prompt always carries the same v1 usage examples (arl.agents.prompts),
-BASELINE shows and enforces v1, and STRESS and RECOVERY show and enforce v2.
+What the model sees per condition is set in arl.experiments.perturb. In short, in the default
+"stale docs" mode: the system prompt always carries the same v1 usage examples
+(arl.agents.prompts), BASELINE shows and enforces v1, and STRESS and RECOVERY show and enforce v2.
 
 The query functions behind the tools (arl.data.queries) take the v1 names, so the registry
 maps v2 names back with to_canonical() before calling them.
