@@ -300,7 +300,7 @@ def test_each_session_is_recorded_in_the_meta_file(tmp_path):
     assert meta["config"]["tasks_file"] == "tests/fixtures/tasks_sample.jsonl"
     assert [s["trials_to_run"] for s in meta["sessions"]] == [3, 12]
     assert meta["sessions"][0]["code_version"] == "abc1234"
-    assert set(meta["sessions"][0]["packages"]) == {"pandas", "pydantic", "openai"}
+    assert set(meta["sessions"][0]["packages"]) == {"pandas", "pydantic", "openai", "anthropic"}
 
 
 def test_run_summary_reads_well():

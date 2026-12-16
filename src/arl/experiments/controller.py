@@ -295,7 +295,7 @@ class ExperimentController:
                 "code_version": self.code_version,
                 "trials_to_run": trials,
                 "python": platform.python_version(),
-                "packages": {p: version(p) for p in ("pandas", "pydantic", "openai")},
+                "packages": {p: version(p) for p in ("pandas", "pydantic", "openai", "anthropic")},
             }
         )
         self.repository.write_meta(model, meta)
