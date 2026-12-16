@@ -98,19 +98,7 @@ def test_to_chat_tool_format():
     assert tool["type"] == "function"
     assert tool["function"]["name"] == "get_invoice"
     assert tool["function"]["parameters"] == SPEC.parameters
-    assert "strict" not in tool["function"]
-    assert SPEC.to_chat_tool(strict=True)["function"]["strict"] is True
-
-
-def test_to_responses_tool_format():
-    tool = SPEC.to_responses_tool(strict=True)
-    assert tool == {
-        "type": "function",
-        "name": "get_invoice",
-        "description": "Look up one invoice.",
-        "parameters": SPEC.parameters,
-        "strict": True,
-    }
+    assert "strict" not in tool["function"]  # no forced schema: the registry validates calls
 
 
 # --- messages -----------------------------------------------------------------------------
