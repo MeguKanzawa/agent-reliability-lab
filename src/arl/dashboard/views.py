@@ -24,6 +24,7 @@ from arl.data.loader import PROJECT_ROOT, RAW_PATH, load_raw
 from arl.data.processor import clean
 from arl.evaluation import metrics
 from arl.evaluation.labels import FailureLabel
+from arl.experiments import analysis
 from arl.experiments.perturb import PerturbationEngine, StressMode
 from arl.storage.repository import ResultsRepository, traces_to_frame
 from arl.storage.schema import Condition, TraceRecord
@@ -34,6 +35,18 @@ SAMPLE_LABEL = "sample run (scripted, not results)"
 CLEANING_REPORT = RESULTS_DIR / "final" / "cleaning_report.csv"
 REVENUE_TABLE = RESULTS_DIR / "final" / "revenue_by_month.csv"
 NO_SCORES = "This run has no scores yet. Score it with scripts/score_run.py."
+STALE_SCHEMA_NOTE = (
+    "In this run, STRESS and RECOVERY show the v1 tool schemas but accept only v2, like a "
+    "client built for an old version of an API. A call that follows the shown schema is "
+    "rejected. In RECOVERY, the error lists the v2 parameters and the model gets one retry."
+)
+MEASURES_NOTE = (
+    "Old-name trials: a call used a v1 parameter name while v2 was enforced. Used the retry: a "
+    "call was rejected and the model tried again (RECOVERY only). Next call valid: its next "
+    "call to that tool passed the check. Old name fixed: of the retries after a v1 name, how "
+    "many dropped it. Format-free: success if a missing ANSWER line is forgiven."
+)
+NO_CONFIG = "No config in configs/ has this run's name, so the measures below need its tasks."
 CONDITION_ORDER = [c.value for c in Condition]
 EXPLORER_COLUMNS = [
     "model",
@@ -153,6 +166,16 @@ def conditions_table(mode: StressMode = "stale_docs") -> pd.DataFrame:
             }
         )
     return pd.DataFrame(rows)
+
+
+def run_stress_mode(run_dir: Path, trials: pd.DataFrame) -> StressMode:
+    """The stress mode a run used, from its metadata. A run saved without the setting used
+    the default, "stale_docs"."""
+    repository = ResultsRepository(run_dir)
+    for model in sorted(set(trials.get("model", []))):
+        if repository.read_meta(str(model)).get("config", {}).get("stress_mode") == "stale_schema":
+            return "stale_schema"
+    return "stale_docs"
 
 
 def renames_table() -> pd.DataFrame:
@@ -340,7 +363,10 @@ def experiment_tab(run_dir: Path, trials: pd.DataFrame) -> None:
         "From interface v1 to v2, one parameter of each tool is renamed; its meaning stays "
         "the same. Each task runs under 3 conditions:"
     )
-    st.dataframe(conditions_table(), hide_index=True)
+    mode = run_stress_mode(run_dir, trials)
+    st.dataframe(conditions_table(mode), hide_index=True)
+    if mode == "stale_schema":
+        st.info(STALE_SCHEMA_NOTE)
     st.dataframe(renames_table(), hide_index=True)
 
     st.subheader("This run")
@@ -353,8 +379,32 @@ def experiment_tab(run_dir: Path, trials: pd.DataFrame) -> None:
     )
 
 
-def results_tab(trials: pd.DataFrame, filters: Filters, dark: bool) -> None:
-    """The Results tab: success and cost charts, then the trials per model and condition."""
+def measures_section(run_dir: Path, shown: pd.DataFrame, records: dict[str, TraceRecord]) -> None:
+    """Old names, retries and format-free success (arl.experiments.analysis) for the trials
+    the filters keep. Nothing if they keep none or the run has no scores yet."""
+    scores = ResultsRepository(run_dir).load_scores()
+    if shown.empty or not scores:
+        return
+    st.markdown("**Old names, retries and the answer format**")
+    try:
+        tasks = analysis.run_tasks(records[shown["trial_id"].iloc[0]].run_name)
+    except LookupError:
+        st.info(NO_CONFIG)
+        return
+    picked = [records[trial_id] for trial_id in shown["trial_id"]]
+    st.dataframe(analysis.summarize(picked, scores, tasks), hide_index=True)
+    st.caption(MEASURES_NOTE)
+
+
+def results_tab(
+    run_dir: Path,
+    trials: pd.DataFrame,
+    records: dict[str, TraceRecord],
+    filters: Filters,
+    dark: bool,
+) -> None:
+    """The Results tab: success and cost charts, the trials per model and condition, and the
+    measures behind the failures."""
     scored = is_scored(trials)
     if not scored.any():
         st.info(NO_SCORES)
@@ -401,6 +451,7 @@ def results_tab(trials: pd.DataFrame, filters: Filters, dark: bool) -> None:
     if shown.empty:
         st.info("No trials match the filters.")
     st.dataframe(outcome_table(shown), hide_index=True)
+    measures_section(run_dir, shown, records)
     st.download_button(
         "Download these trials as CSV",
         shown.to_csv(index=False),
@@ -497,7 +548,7 @@ def render(version: str) -> None:
     with experiment:
         experiment_tab(run_dir, trials)
     with results:
-        results_tab(trials, filters, dark)
+        results_tab(run_dir, trials, records, filters, dark)
     with failures:
         failures_tab(trials, filters, records, dark)
     with data:

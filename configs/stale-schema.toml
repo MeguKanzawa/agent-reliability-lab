@@ -1,0 +1,15 @@
+# The harder stress test: the same 100 final tasks, prompt and seed as full.toml, but in STRESS
+# and RECOVERY the model is shown the v1 tools (an out-of-date client) while the tools enforce
+# v2. The new names appear only in the error a rejected call gets back, so RECOVERY measures
+# whether a model can fix its call from that error. BASELINE is set up as in full.toml and is
+# run again as a check. 100 tasks x 4 models x 3 conditions = 1,200 trials.
+name = "stale-schema"
+seed = 42
+tasks_file = "data/tasks_final.jsonl"
+n_tasks = 100
+repeats = 1
+models = ["qwen3.5-4b", "llama3.2-3b", "fable-5.2", "qwen3.5-0.8b"]
+conditions = ["baseline", "stress", "recovery"]
+max_steps = 6
+output_dir = "results/stale-schema"
+stress_mode = "stale_schema"

@@ -1,0 +1,45 @@
+{
+  "run_name": "stale-schema",
+  "model": "qwen3.5-4b",
+  "model_id": "Qwen/Qwen3.5-4B",
+  "adapter": "QwenAdapter",
+  "usd_per_mtok": null,
+  "config": {
+    "name": "stale-schema",
+    "seed": 42,
+    "tasks_file": "data/tasks_final.jsonl",
+    "n_tasks": 100,
+    "repeats": 1,
+    "models": [
+      "qwen3.5-4b",
+      "llama3.2-3b",
+      "fable-5.2",
+      "qwen3.5-0.8b"
+    ],
+    "conditions": [
+      "baseline",
+      "stress",
+      "recovery"
+    ],
+    "max_steps": 6,
+    "output_dir": "/kaggle/working/stale-schema",
+    "data_file": "data/raw/Online Retail.xlsx",
+    "recorded_tools": null,
+    "stress_mode": "stale_schema",
+    "infra_retries": 2
+  },
+  "sessions": [
+    {
+      "started_at": "2026-12-16T19:39:58+00:00",
+      "code_version": "fe022e0",
+      "trials_to_run": 300,
+      "python": "3.13.16",
+      "packages": {
+        "pandas": "3.1.2",
+        "pydantic": "2.14.4",
+        "openai": "3.66.0",
+        "anthropic": "2.21.0"
+      }
+    }
+  ]
+}
