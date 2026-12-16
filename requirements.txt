@@ -5,8 +5,11 @@ altair==6.4.0
     # via streamlit
 annotated-types==0.8.0
     # via pydantic
+anthropic==2.21.0
+    # via agent-reliability-lab
 anyio==4.16.0
     # via
+    #   anthropic
     #   httpx2
     #   openai
     #   starlette
@@ -23,6 +26,8 @@ click==8.5.1
     # via
     #   streamlit
     #   uvicorn
+docstring-parser==0.18.0
+    # via anthropic
 et-xmlfile==2.0.0
     # via openpyxl
 h11==0.16.0
@@ -32,7 +37,9 @@ h11==0.16.0
 httpcore2==2.18.1 ; sys_platform != 'emscripten'
     # via httpx2
 httpx2==2.18.1
-    # via openai
+    # via
+    #   anthropic
+    #   openai
 httpx2-jsfetch==1.0 ; python_full_version >= '3.12' and sys_platform == 'emscripten'
     # via httpx2
 idna==3.21
@@ -47,7 +54,9 @@ jinja2==3.1.6
     #   altair
     #   pydeck
 jiter==0.19.0
-    # via openai
+    # via
+    #   anthropic
+    #   openai
 jsonschema==4.26.0
     # via altair
 jsonschema-specifications==2025.9.1
@@ -72,6 +81,8 @@ openai==3.66.0
     # via agent-reliability-lab
 openpyxl==3.1.5
     # via agent-reliability-lab
+opentelemetry-api==1.46.1
+    # via anthropic
 packaging==26.4
     # via
     #   altair
@@ -92,6 +103,7 @@ pyarrow==26.0.1
 pydantic==2.14.4
     # via
     #   agent-reliability-lab
+    #   anthropic
     #   openai
 pydantic-core==2.50.5
     # via pydantic
@@ -114,7 +126,9 @@ rpds-py==2026.9.1
     #   jsonschema
     #   referencing
 sniffio==1.3.1
-    # via openai
+    # via
+    #   anthropic
+    #   openai
 starlette==1.10.0
     # via streamlit
 streamlit==1.68.0
@@ -126,9 +140,11 @@ truststore==0.10.5 ; sys_platform != 'emscripten'
 typing-extensions==4.16.0
     # via
     #   altair
+    #   anthropic
     #   anyio
     #   httpx2
     #   openai
+    #   opentelemetry-api
     #   pydantic
     #   pydantic-core
     #   referencing
