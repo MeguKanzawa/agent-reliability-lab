@@ -9,12 +9,19 @@ enforced. Set MODEL below before pushing; one job runs one model. Leaves in /kag
     live_tool_call.json                                           one raw reply
     vllm.log                                                      the server log
     gpu.txt                                                       the GPU and driver
+    weights_sha256.txt                                            Llama only: its weights
+
+Llama 3.2 3B uses Kaggle's copy of Meta's weights: add the model source LLAMA_SOURCE to the job,
+from an account that accepted Meta's license on Kaggle. It is served with the settings of
+scripts/serve_llama.sh, but the command is built here, because that script needs a Hugging Face
+token. weights_sha256.txt lets the copy be compared with the revision the full run pinned.
 
 Needs Internet on and the T4 accelerator: vLLM cannot run on a P100.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import signal
@@ -29,13 +36,21 @@ MODEL = "qwen3.5-4b"  # the model this job runs: a key of WEIGHTS
 WEIGHTS = {  # model name in configs -> (Hugging Face id, exact weights, as in the full runs)
     "qwen3.5-4b": ("Qwen/Qwen3.5-4B", "851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a"),
     "qwen3.5-0.8b": ("Qwen/Qwen3.5-0.8B", "2fc06364715b967f1860aea9cf38778875588b17"),
+    "llama3.2-3b": ("meta-llama/Llama-3.2-3B-Instruct", None),  # Kaggle's copy: see above
 }
+LLAMA = "llama3.2-3b"
+LLAMA_SOURCE = "metaresearch/llama-3.2/transformers/3b-instruct/1"
+LLAMA_TEMPLATE = (  # Meta's tool-calling template, the copy serve_llama.sh fetches
+    "https://raw.githubusercontent.com/vllm-project/vllm/v0.35.0/examples/"
+    "tool_chat_template_llama3.2_json.jinja"
+)
+TEMPLATE_PATH = Path("/tmp/tool_chat_template_llama3.2_json.jinja")
 REPO = "https://github.com/MeguKanzawa/agent-reliability-lab"
 COMMIT = "fe022e02342f06cf07e99b0ac114a14fd931fab4"  # adds configs/stale-schema.toml
 CONFIG = "configs/stale-schema.toml"
 CODE = Path("/tmp/agent-reliability-lab")  # outside /kaggle/working: only results are kept
 OUT = Path("/kaggle/working")
-SERVER = "http://localhost:8000/v1"
+SERVER = f"http://localhost:{8001 if MODEL == LLAMA else 8000}/v1"  # as each serve script
 PYTHON = sys.executable  # vLLM goes into this Python, and the server runs with it
 MODEL_ID, REVISION = WEIGHTS[MODEL]
 ENV = {
@@ -43,9 +58,11 @@ ENV = {
     "PATH": f"{Path(PYTHON).parent}:{os.environ.get('PATH', '')}",
     "PYTHON": PYTHON,  # read by scripts/serve_qwen.sh
     "MODEL": MODEL_ID,  # read by scripts/serve_qwen.sh
-    "REVISION": REVISION,  # read by scripts/serve_qwen.sh
+    "REVISION": REVISION or "",  # read by scripts/serve_qwen.sh
     "QWEN_BASE_URL": SERVER,
     "QWEN_API_KEY": "EMPTY",
+    "LLAMA_BASE_URL": SERVER,
+    "LLAMA_API_KEY": "EMPTY",
     "CUDA_VISIBLE_DEVICES": "0",  # "T4 x2": one T4, as in the full runs
 }
 GPU_CHECK = (
@@ -55,8 +72,8 @@ GPU_CHECK = (
 # Server settings, tried in order, as in the full runs: the first served them; the second is
 # the documented fix for running out of GPU memory at start (docs/qwen_server.md).
 SETTINGS = [
-    ("no image inputs, max 8192 tokens (as the full runs)", {}),
-    ("no image inputs, max 4096 tokens", {"MAX_LEN": "4096"}),
+    ("max 8192 tokens (as the full runs)", {}),
+    ("max 4096 tokens", {"MAX_LEN": "4096"}),
 ]
 
 
@@ -105,6 +122,42 @@ def stop(server: subprocess.Popen) -> None:
     time.sleep(10)  # let the GPU memory be freed
 
 
+def llama_weights() -> Path:
+    """The folder of Kaggle's copy of the Llama weights, mounted from LLAMA_SOURCE."""
+    folders = sorted({path.parent for path in Path("/kaggle/input").rglob("config.json")})
+    llama = [folder for folder in folders if "llama" in str(folder).lower()]
+    if not llama:
+        sys.exit(f"No Llama weights in /kaggle/input: add the model source {LLAMA_SOURCE}")
+    return llama[0]
+
+
+def record_weights(folder: Path) -> None:
+    """Write the SHA-256 of each file in the weights folder to weights_sha256.txt."""
+    lines = [str(folder)]
+    for path in sorted(p for p in folder.iterdir() if p.is_file()):
+        digest = hashlib.sha256()
+        with path.open("rb") as f:
+            for chunk in iter(lambda: f.read(1 << 20), b""):
+                digest.update(chunk)
+        lines.append(f"{digest.hexdigest()}  {path.name}")
+    (OUT / "weights_sha256.txt").write_text("\n".join(lines) + "\n")
+    print("\n".join(lines), flush=True)
+
+
+def server_command(settings: dict[str, str]) -> list[str]:
+    """The command that starts vLLM for MODEL; `settings` may lower MAX_LEN."""
+    if MODEL != LLAMA:
+        return ["bash", "scripts/serve_qwen.sh"]  # reads MODEL, REVISION and MAX_LEN
+    # serve_llama.sh's flags, with Kaggle's copy served under the name the Llama adapter asks for.
+    return [
+        *(PYTHON, "-m", "vllm.entrypoints.cli.main", "serve", str(llama_weights())),
+        *("--served-model-name", MODEL_ID, "--port", "8001", "--dtype", "half"),
+        *("--max-model-len", settings.get("MAX_LEN", "8192"), "--enable-auto-tool-choice"),
+        *("--tool-call-parser", "llama3_json", "--chat-template", str(TEMPLATE_PATH)),
+        *("--seed", "0"),
+    ]
+
+
 def start_server() -> subprocess.Popen:
     """Start vLLM with the first settings that come up; exit if none do."""
     log_path = OUT / "vllm.log"
@@ -112,7 +165,7 @@ def start_server() -> subprocess.Popen:
         print(f"\nStarting the server, try {n}: {name}", flush=True)
         log = log_path.open("w")
         server = subprocess.Popen(
-            ["bash", "scripts/serve_qwen.sh"],
+            server_command(env),
             cwd=CODE,
             env={**ENV, **env},
             stdout=log,
@@ -160,6 +213,9 @@ def main() -> None:
     run(f"{PYTHON} -m uv sync --locked", cwd=CODE)  # the project's own env, apart from vLLM's
     run(f"{PYTHON} -m uv run python scripts/download_data.py", cwd=CODE)
 
+    if MODEL == LLAMA:
+        run(f"curl -fsSL -o {TEMPLATE_PATH} {LLAMA_TEMPLATE}")
+        record_weights(llama_weights())
     server = start_server()
     record = OUT / "live_tool_call.json"
     smoke = f"{PYTHON} -m uv run python scripts/smoke_test.py --model {MODEL} --record {record}"
