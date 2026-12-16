@@ -202,3 +202,13 @@ def test_portable_dump_writes_project_paths_relative_to_the_root(tmp_path):
     assert data["data_file"] == "data/raw/Online Retail.xlsx"
     assert data["output_dir"] == str(tmp_path)  # outside the project: kept absolute
     assert RunConfig.model_validate(data) == config
+
+
+def test_qwen_small_config_is_the_full_run_for_one_model():
+    # Only the model list and the output folder differ, so the trial ids match the saved traces.
+    full = load_config(CONFIGS / "full.toml")
+    small = load_config(CONFIGS / "full-qwen-0.8b.toml")
+    same = ["name", "seed", "tasks_file", "n_tasks", "repeats", "conditions", "max_steps"]
+    assert [getattr(small, key) for key in same] == [getattr(full, key) for key in same]
+    assert small.models == ["qwen3.5-0.8b"]
+    assert small.output_dir != full.output_dir
