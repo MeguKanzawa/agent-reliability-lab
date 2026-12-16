@@ -82,7 +82,7 @@ uv run pytest -q                                                       # tests
 
 Add `--model qwen3.5-4b`, `--model llama3.2-3b` or `--model fable-5.2` to run one model only. `docs/qwen_server.md` and `docs/llama_server.md` explain how to start each open model's server. Fable 5.2 needs no server: sign in once with `ant auth login`, or put `ANTHROPIC_API_KEY` in `.env`. It is in `configs/full.toml` only.
 
-The dashboard reads saved runs only, so it needs no API key. It opens `results/final`, or the scripted sample run in `tests/fixtures/sample_run` (marked as not results) until a real run exists. Only "Run one task LIVE" calls a model.
+The dashboard reads saved runs only, so it needs no API key. It opens `results/final`, or the scripted sample run in `tests/fixtures/sample_run` (marked as not results) until a real run exists. It never calls a model: runs are made with `run_experiment.py` and graded with `score_run.py`, and the dashboard replays what they saved.
 
 ## Project layout
 
@@ -102,18 +102,18 @@ tests/            pytest suite; all model calls mocked
 
 ### Contracts between the two halves
 
-These files fix the interfaces between Person A's half (data, tasks, scoring) and Person B's half (agent loop, experiments, app). Change them only in a pull request the other person approves.
+These files fix the interfaces between the data side (data, tasks, scoring, charts) and the agent side (agent loop, experiments, app). Change them only in a pull request both authors approve.
 
-| Contract | File | Producer → consumer |
+| Contract | File | From → to |
 | --- | --- | --- |
-| Clean data schema | `src/arl/data/schema.py` | A → B |
-| Query functions and result shapes | `src/arl/data/queries.py` | A → B |
-| Task record | `src/arl/data/tasks.py` | A → B |
-| Model interface | `src/arl/models/base.py` | B → A |
-| Tool versions and renames | `src/arl/agents/tools.py` | B → A |
-| System prompt and `ANSWER:` line | `src/arl/agents/prompts.py` | B → A |
-| Trace and score records | `src/arl/storage/schema.py` | B → A |
-| Failure labels | `src/arl/evaluation/labels.py` | A → B |
+| Clean data schema | `src/arl/data/schema.py` | data → agent |
+| Query functions and result shapes | `src/arl/data/queries.py` | data → agent |
+| Task record | `src/arl/data/tasks.py` | data → agent |
+| Model interface | `src/arl/models/base.py` | agent → data |
+| Tool versions and renames | `src/arl/agents/tools.py` | agent → data |
+| System prompt and `ANSWER:` line | `src/arl/agents/prompts.py` | agent → data |
+| Trace and score records | `src/arl/storage/schema.py` | agent → data |
+| Failure labels | `src/arl/evaluation/labels.py` | data → agent |
 
 The runner saves raw traces with no score. `scripts/score_run.py` reads them and writes `scores.jsonl` next to them, so a grader fix never needs new model calls. `tests/fixtures/` holds a sample of each: `retail_sample.csv`, `tasks_sample.jsonl`, `tool_results_sample.json`, and `sample_run/`, a run folder with 30 scripted trials (5 tasks × 2 models × 3 conditions, covering every failure label) and the `scores.jsonl` that `score_run.py` should produce for them. `scripts/make_sample_traces.py` regenerates it.
 

@@ -1,9 +1,10 @@
 """What a trial looks like on disk: one JSON line per trial, and one score line per trial.
 
-Day-1 contract (Person B -> Person A). Change it only in a pull request both owners approve.
+Shared contract between the agent side and the scoring side. Change it only in a pull request
+both authors approve.
 
-The controller (Person B) appends one TraceRecord per trial to results/<run>/<model>.jsonl.
-It never grades anything. scripts/score_run.py (Person A) reads the traces and writes one
+The controller appends one TraceRecord per trial to results/<run>/<model>.jsonl. It never
+grades anything. scripts/score_run.py reads the traces and writes one
 ScoreRecord per trial to results/<run>/scores.jsonl. Raw traces stay untouched, so a grader
 bug can be fixed and the run re-scored without calling any model again.
 """
@@ -94,7 +95,7 @@ class TraceRecord(_Record):
 
 
 class ScoreRecord(_Record):
-    """The score of one trial, written by scripts/score_run.py (Person A)."""
+    """The score of one trial, written by scripts/score_run.py."""
 
     trial_id: str
     success: bool | None  # None for INFRA trials, which are excluded from success rates

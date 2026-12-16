@@ -1,6 +1,7 @@
 """Failure labels: the score fields scripts/score_run.py adds to each trial.
 
-Day-1 contract (Person A -> Person B). Change it only in a pull request both owners approve.
+Shared contract between the agent side and the scoring side. Change it only in a pull request
+both authors approve.
 
 Each trial gets `success` (True, False, or None for INFRA) and `failure_label` (None when the
 trial succeeded). Scores are written to results/<run>/scores.jsonl as ScoreRecords (see

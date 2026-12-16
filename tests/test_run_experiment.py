@@ -77,13 +77,13 @@ def test_a_server_outage_stops_the_run_with_exit_code_1(script, monkeypatch, tmp
 def test_a_model_whose_adapter_is_not_written_is_explained(script, monkeypatch, tmp_path, capsys):
     def build(name, settings):
         if name == "llama3.2-3b":
-            raise RuntimeError("arl.models.llama_adapter does not exist yet (Person A writes it)")
+            raise RuntimeError("arl.models.llama_adapter does not exist")
         return Answers(name, "id")
 
     monkeypatch.setattr(script, "build_adapter", build)
     assert script.main([SAMPLE, "--output-dir", str(tmp_path)]) == 1
     out = capsys.readouterr().out
-    assert "Cannot run llama3.2-3b: arl.models.llama_adapter does not exist yet" in out
+    assert "Cannot run llama3.2-3b: arl.models.llama_adapter does not exist" in out
     assert "add: --model qwen3.5-4b" in out
     assert not ResultsRepository(tmp_path).trace_files()  # nothing ran
     assert script.main([SAMPLE, "--model", "llama3.2-3b", "--output-dir", str(tmp_path)]) == 1

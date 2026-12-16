@@ -1,4 +1,4 @@
-"""Checks tests/fixtures/sample_run/, the 30 scripted trials Person A's scorer is built on."""
+"""Checks tests/fixtures/sample_run/, the 30 scripted trials the scorer is built on."""
 
 from __future__ import annotations
 

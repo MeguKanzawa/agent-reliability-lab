@@ -1,6 +1,6 @@
 # Running Llama 3.2 3B Instruct for the experiments
 
-Person A runs [Llama 3.2 3B Instruct](https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct) with vLLM on a free Colab T4 and points the project at it with `LLAMA_BASE_URL`. It is set up the same way as Qwen (`docs/qwen_server.md`): open weights, self-hosted, no API key and no bill. The adapter is `src/arl/models/llama_adapter.py`.
+The project runs [Llama 3.2 3B Instruct](https://huggingface.co/meta-llama/Llama-3.2-3B-Instruct) with vLLM on a free Colab T4 and points the project at it with `LLAMA_BASE_URL`. It is set up the same way as Qwen (`docs/qwen_server.md`): open weights, self-hosted, no API key and no bill. The adapter is `src/arl/models/llama_adapter.py`.
 
 ## 1. Get access to the weights (once)
 

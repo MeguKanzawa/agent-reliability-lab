@@ -1,7 +1,7 @@
 """Builds TraceRecords for scoring and metrics tests, following arl.storage.schema.
 
-Person B's tests/fixtures/traces_sample.jsonl will hold real FakeAdapter traces; until it lands,
-these hand-built ones exercise every branch of the classifier and the metrics.
+These hand-built traces exercise every branch of the classifier and the metrics;
+tests/fixtures/sample_run/ holds a whole scripted run.
 """
 
 from __future__ import annotations
