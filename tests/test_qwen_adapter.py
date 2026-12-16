@@ -1,7 +1,8 @@
 """Tests for arl.models.qwen_adapter, on response files in vLLM's Chat Completions format.
 
-tests/fixtures/qwen_responses/ is hand-written in the shape vLLM returns. Once the GPU server
-runs, `scripts/smoke_test.py --record <file>` saves live replies to replace or extend them.
+Most of tests/fixtures/qwen_responses/ is hand-written in the shape vLLM returns. The live_*.json
+files are real replies that `scripts/smoke_test.py --record <file>` saved from the GPU server:
+live_tool_call.json is from vLLM 0.35.0 serving Qwen on the Kaggle T4 of the full run.
 """
 
 from __future__ import annotations
@@ -140,6 +141,21 @@ def test_keeps_the_last_raw_response():
     adapter, _ = adapter_for(reply)
     adapter.complete(MESSAGES, TOOLS)
     assert adapter.last_response is reply
+
+
+@pytest.mark.parametrize("path", sorted(RESPONSES.glob("live_*.json")), ids=lambda p: p.name)
+def test_parses_every_recorded_live_reply(path):
+    turn = adapter_for(recorded(path.name))[0].complete(MESSAGES, TOOLS)
+    assert turn.tool_calls or turn.text
+    assert all(call.parse_error is None for call in turn.tool_calls)
+
+
+def test_parses_the_real_reply_with_the_new_parameter_name():
+    turn = adapter_for(recorded("live_tool_call.json"))[0].complete(MESSAGES, TOOLS)
+    assert [(call.name, call.arguments) for call in turn.tool_calls] == [
+        ("get_invoice", {"invoice_number": "559790"})
+    ]
+    assert (turn.text, turn.input_tokens, turn.output_tokens) == ("", 982, 32)
 
 
 # --- the request --------------------------------------------------------------------------

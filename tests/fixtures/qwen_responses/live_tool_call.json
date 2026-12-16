@@ -1,0 +1,53 @@
+{
+  "id": "chatcmpl-980bd3f8a30c9309",
+  "choices": [
+    {
+      "finish_reason": "tool_calls",
+      "index": 0,
+      "logprobs": null,
+      "message": {
+        "content": null,
+        "refusal": null,
+        "role": "assistant",
+        "annotations": null,
+        "audio": null,
+        "function_call": null,
+        "tool_calls": [
+          {
+            "id": "chatcmpl-tool-830a7d2394e11a95",
+            "function": {
+              "arguments": "{\"invoice_number\": \"559790\"}",
+              "name": "get_invoice"
+            },
+            "type": "function"
+          }
+        ],
+        "reasoning": null
+      },
+      "stop_reason": null,
+      "token_ids": null,
+      "routed_experts": null,
+      "weight_versions": null
+    }
+  ],
+  "created": 1797389373,
+  "model": "Qwen/Qwen3.5-4B",
+  "object": "chat.completion",
+  "metadata": null,
+  "moderation": null,
+  "service_tier": null,
+  "system_fingerprint": "vllm-0.35.0-ab5c0438",
+  "usage": {
+    "completion_tokens": 32,
+    "prompt_tokens": 982,
+    "total_tokens": 1014,
+    "completion_tokens_details": null,
+    "prompt_tokens_details": null
+  },
+  "prompt_logprobs": null,
+  "prompt_token_ids": null,
+  "prompt_text": null,
+  "kv_transfer_params": null,
+  "ec_transfer_params": null,
+  "metrics": null
+}
