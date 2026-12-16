@@ -19,6 +19,10 @@ MAX_LEN="${MAX_LEN:-8192}"                 # the same as Llama's
 TOOL_PARSER="${TOOL_PARSER:-qwen3_coder}"  # the parser vLLM's recipe gives for Qwen3.5
 EXPECTED_VLLM="${EXPECTED_VLLM:-0.35.0}"   # the version Llama's run used (docs/llama_server.md)
 PYTHON="${PYTHON:-python}"
+# The tasks send text only, so the model's image part gets no inputs. On a T4 this frees the GPU
+# memory that the linear-attention cache needs: with image inputs on, vLLM 0.35.0 stops at start
+# with "max_num_seqs (256) exceeds available Mamba cache blocks (192)". The reported run used it.
+NO_IMAGES='{"image": 0, "video": 0}'
 
 VLLM_VERSION="$("${PYTHON}" -c 'import vllm; print(vllm.__version__)')"
 VLLM_VERSION="${VLLM_VERSION%%+*}"  # drop a local build suffix such as +cu124
@@ -27,7 +31,7 @@ if [[ "${VLLM_VERSION}" != "${EXPECTED_VLLM}" ]]; then
 fi
 
 echo "Serving ${MODEL} @ ${REVISION:0:12} on port ${PORT}: vLLM ${VLLM_VERSION}, ${DTYPE}," \
-  "max ${MAX_LEN} tokens, parser ${TOOL_PARSER}"
+  "max ${MAX_LEN} tokens, parser ${TOOL_PARSER}, no image inputs"
 
 # The `vllm` command is a shortcut for this module. Some installs (Colab's among them) have the
 # package without the command on the PATH, so fall back to running the module directly.
@@ -45,5 +49,6 @@ exec "${VLLM[@]}" serve "${MODEL}" \
   --max-model-len "${MAX_LEN}" \
   --enable-auto-tool-choice \
   --tool-call-parser "${TOOL_PARSER}" \
+  --limit-mm-per-prompt "${NO_IMAGES}" \
   --seed 0 \
   "$@"

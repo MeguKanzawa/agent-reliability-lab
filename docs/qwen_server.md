@@ -2,9 +2,36 @@
 
 The project runs [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B) with vLLM and points the project at it with `QWEN_BASE_URL`. It is served the same way as Llama (`docs/llama_server.md`): open weights, self-hosted, no API key and no bill. The weights are not gated, so no Hugging Face token is needed. The adapter is `src/arl/models/qwen_adapter.py`.
 
-## Google Colab: what the reported run uses
+## Kaggle: what the reported run used
 
-Llama's full run was made on a free Colab T4 (`docs/llama_server.md`). Qwen's run uses the same steps, the same vLLM version and the same settings, so the two models are served alike. Use a T4 too: time per task is only comparable between models run on the same kind of GPU.
+Qwen's full run (`results/final/qwen3.5-4b.jsonl`) was made on 2026-12-15 on a free Kaggle T4 with `scripts/run_qwen_kaggle.py`. The script does what the Colab cells below do, with no browser: it installs vLLM 0.35.0, checks out a pinned commit, starts `scripts/serve_qwen.sh`, saves one real reply with the smoke test, runs the 300 trials and keeps the server log. Kaggle's T4 is the same GPU as the Colab T4 of Llama's run, so time per task can be compared; the machines around the GPU differ.
+
+To run it again:
+
+1. On kaggle.com, verify your phone number (Kaggle allows a GPU and Internet only then), then create a token under **Settings → API**.
+2. Install the Kaggle CLI (`pip install kaggle`) and save the token: `mkdir -p ~/.kaggle && pbpaste > ~/.kaggle/access_token && chmod 600 ~/.kaggle/access_token`.
+3. Make a folder with a copy of `scripts/run_qwen_kaggle.py` and this `kernel-metadata.json`, with your Kaggle username in `id`:
+
+   ```json
+   {"id": "<your-username>/arl-qwen-full-run", "title": "arl-qwen-full-run",
+    "code_file": "run_qwen_kaggle.py", "language": "python", "kernel_type": "script",
+    "is_private": true, "enable_gpu": true, "enable_internet": true,
+    "dataset_sources": [], "competition_sources": [], "kernel_sources": [], "model_sources": []}
+   ```
+
+4. Start it, follow it, then download what it leaves in `/kaggle/working`:
+
+   ```bash
+   kaggle kernels push -p <folder> --accelerator NvidiaTeslaT4
+   kaggle kernels logs -f <your-username>/arl-qwen-full-run
+   kaggle kernels output <your-username>/arl-qwen-full-run -p <download-folder>
+   ```
+
+The job took about 50 minutes, 30 of them for the trials. At the pinned commit, `serve_qwen.sh` still left image inputs on, and the server stopped at start with `max_num_seqs (256) exceeds available Mamba cache blocks (192)`. The script then started it again with no image inputs, the next setting in its list, and the run used that. It does not change text replies, since the tasks send no images, and `serve_qwen.sh` now sets it by default.
+
+## Google Colab: the same steps by hand
+
+Llama's full run was made on a free Colab T4 (`docs/llama_server.md`). These cells serve Qwen the same way, with the same vLLM version and settings. Use a T4 too: time per task is only comparable between models run on the same kind of GPU.
 
 Open <https://colab.research.google.com>, then **Runtime → Change runtime type → T4 GPU**.
 
@@ -101,6 +128,7 @@ Report them in the README's results section. `serve_qwen.sh` sets them all and p
 - the model revision `851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a` (2026-03-02)
 - vLLM 0.35.0 and the `qwen3_coder` tool-call parser
 - `--dtype half`, `--max-model-len 8192`, `--seed 0`: the same as Llama's
+- no image inputs (`--limit-mm-per-prompt '{"image": 0, "video": 0}'`), which a T4 needs
 - `enable_thinking = false` in `configs/models.toml`
 - the GPU (a T4, like Llama's run)
 
@@ -110,7 +138,8 @@ Report them in the README's results section. `serve_qwen.sh` sets them all and p
 | --- | --- |
 | Cell 1b runs for minutes with little output | Normal: it downloads several GB. The disk bar under Colab's RAM/Disk indicator (top right) should be rising. |
 | `Engine core initialization failed` | Usually a second server was started while one was running. Stop them all with `!pkill -f "[s]erve Qwen/Qwen3.5-4B"`, check `!nvidia-smi` shows no processes, then run cell 2 once. Otherwise `!grep -n -i -E "error\|memory\|cuda" vllm.log` shows the root cause. |
-| CUDA out of memory | Qwen3.5-4B also contains an image model. Try `MAX_LEN=4096 bash scripts/serve_qwen.sh`, or leave out image inputs with `bash scripts/serve_qwen.sh --limit-mm-per-prompt '{"image": 0, "video": 0}'`, and report the change. |
+| `max_num_seqs (256) exceeds available Mamba cache blocks` | Too little GPU memory is left for the linear-attention cache. Check that the first line of `vllm.log` says `no image inputs` (the script's default). If it still happens, add `--max-num-seqs 64` and report the change. |
+| CUDA out of memory | Try `MAX_LEN=4096 bash scripts/serve_qwen.sh`, and report the change. Image inputs are already off. |
 | vLLM cannot run the model on a T4 | Switch the runtime to an L4, and report that time per task is then not comparable with Llama's. |
 | `Bfloat16 is only supported on GPUs with compute capability of at least 8.0` | `DTYPE` was overridden; the script's default `half` works on a T4. |
 | `No CUDA GPUs are available` | The runtime is not a GPU runtime. |
