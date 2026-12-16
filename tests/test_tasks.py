@@ -70,28 +70,24 @@ def test_solver_answers_the_sample_tasks(df):
     assert reference.check(sample, df) == []
 
 
-def test_check_reports_a_wrong_reference(df):
-    task = load_tasks(FIXTURES / "tasks_sample.jsonl")[0]
+def test_check_reports_each_kind_of_bad_task(df):
+    sample = load_tasks(FIXTURES / "tasks_sample.jsonl")
+    task = sample[0]
     wrong = task.model_copy(update={"reference": {"total_revenue": 1.0}})
     assert "solver" in reference.check([wrong], df)[0]
-
-
-def test_check_reports_an_unknown_id(df):
-    task = load_tasks(FIXTURES / "tasks_sample.jsonl")[0]
     missing = task.model_copy(update={"args": {"get_invoice": {"invoice_no": "999999"}}})
     assert "No invoice" in reference.check([missing], df)[0]
 
-
-def test_check_reports_a_second_call_for_the_wrong_customer(df):
-    task = next(t for t in load_tasks(FIXTURES / "tasks_sample.jsonl") if "invoice_c" in t.task_id)
-    args = {**task.args, "get_customer_orders": {"customer_id": "14298"}}
-    problems = reference.check([task.model_copy(update={"args": args})], df)
+    # invoice_customer: the second call must ask about the invoice's own customer.
+    chained = next(t for t in sample if "invoice_c" in t.task_id)
+    args = {**chained.args, "get_customer_orders": {"customer_id": "14298"}}
+    problems = reference.check([chained.model_copy(update={"args": args})], df)
     assert any("not the invoice's customer" in p for p in problems)
 
 
-def test_solver_rejects_invoice_without_customer(df):
+def test_solver_rejects_tasks_it_cannot_answer(df):
     invoice_no = df.loc[df["CustomerID"].isna(), "InvoiceNo"].iloc[0]
-    task = Task(
+    no_customer = Task(
         task_id="t",
         template="invoice_customer",
         prompt="?",
@@ -100,16 +96,13 @@ def test_solver_rejects_invoice_without_customer(df):
         grader="fields",
     )
     with pytest.raises(ValueError, match="no customer"):
-        reference.solve(task, df)
-
-
-def test_solver_rejects_unknown_template(df):
-    task = Task(task_id="t", template="nope", prompt="?", args={}, reference={}, grader="x")
+        reference.solve(no_customer, df)
+    unknown = Task(task_id="t", template="nope", prompt="?", args={}, reference={}, grader="x")
     with pytest.raises(ValueError, match="unknown template"):
-        reference.solve(task, df)
+        reference.solve(unknown, df)
 
 
-# --- candidates ---------------------------------------------------------------------------
+# --- candidates: only values with one unambiguous answer ----------------------------------
 
 
 def test_invoice_candidates_need_two_lines():
@@ -163,23 +156,14 @@ def test_split_pools_are_disjoint_and_skip_doc_values(df):
     assert max(pilot.months | final.months) <= LAST_FULL_MONTH
 
 
-def test_build_tasks_makes_n_per_template(fixture_tasks):
+def test_built_tasks_are_balanced_unique_and_valid_v1_calls(fixture_tasks):
     counts = pd.Series([t.template for t in fixture_tasks]).value_counts()
     assert counts.to_dict() == dict.fromkeys(TEMPLATES, 3)
     assert len({t.task_id for t in fixture_tasks}) == len(fixture_tasks)
-
-
-def test_built_tasks_agree_with_the_solver(df, fixture_tasks):
-    assert reference.check(fixture_tasks, df) == []
-
-
-def test_built_tasks_are_valid_v1_calls(fixture_tasks):
     for task in fixture_tasks:
         for tool, args in task.args.items():
             args_model(tool, "v1").model_validate(args)
-
-
-def test_built_tasks_never_reuse_a_value_within_the_set(fixture_tasks):
+    # No invoice or customer is asked about twice within one set.
     invoices = [a["invoice_no"] for t in fixture_tasks for a in [t.args.get("get_invoice")] if a]
     customers = [
         a["customer_id"] for t in fixture_tasks for a in [t.args.get("get_customer_orders")] if a
@@ -188,25 +172,23 @@ def test_built_tasks_never_reuse_a_value_within_the_set(fixture_tasks):
     assert len(customers) == len(set(customers))
 
 
-def test_build_tasks_is_deterministic(df, everything, fixture_tasks):
+def test_built_tasks_agree_with_the_solver(df, fixture_tasks):
+    assert reference.check(fixture_tasks, df) == []
+
+
+def test_build_tasks_is_deterministic_and_stays_in_its_pools(df, everything, fixture_tasks):
     assert build_tasks(df, "fx", 3, seed=1, pools=everything) == fixture_tasks
     assert build_tasks(df, "fx", 3, seed=2, pools=everything) != fixture_tasks
-
-
-def test_build_tasks_only_uses_its_pools(df, everything):
     pilot, final = split_pools(df, pilot_share=0.5, pilot_months=4)
     a = build_tasks(df, "a", 1, seed=1, pools=pilot)
     b = build_tasks(df, "b", 1, seed=1, pools=final)
     assert all(not values for values in shared_values(a, b).values())
+    assert shared_values(fixture_tasks[:1], fixture_tasks[:1])["invoices"]  # a leak is found
 
 
 def test_build_tasks_raises_when_candidates_run_out(df, everything):
     with pytest.raises(ValueError, match="candidates"):
         build_tasks(df, "fx", 500, seed=1, pools=everything)
-
-
-def test_shared_values_finds_a_leak(fixture_tasks):
-    assert shared_values(fixture_tasks[:1], fixture_tasks[:1])["invoices"]
 
 
 def test_to_jsonl_round_trips(tmp_path, fixture_tasks):
@@ -223,30 +205,24 @@ def committed() -> dict[str, list[Task]]:
     return {name: load_tasks(path) for name, (path, _) in TASK_FILES.items()}
 
 
-@pytest.mark.parametrize("name", TASK_FILES)
-def test_committed_files_are_balanced(committed, name):
-    tasks, expected = committed[name], TASK_FILES[name][1]
-    assert len(tasks) == expected
-    counts = pd.Series([t.template for t in tasks]).value_counts()
-    assert counts.to_dict() == dict.fromkeys(TEMPLATES, expected // len(TEMPLATES))
+def test_committed_files_are_balanced_valid_and_avoid_doc_values(committed):
+    """20 pilot and 100 final tasks, an equal share per template, valid v1 calls, and no
+    value from the tool docs' examples or the partial last month."""
+    for name, (_, expected) in TASK_FILES.items():
+        tasks = committed[name]
+        assert len(tasks) == expected, name
+        counts = pd.Series([t.template for t in tasks]).value_counts()
+        assert counts.to_dict() == dict.fromkeys(TEMPLATES, expected // len(TEMPLATES)), name
+        for task in tasks:
+            assert task.task_id.startswith(f"{name}-{task.template}-")
+            for tool, args in task.args.items():
+                args_model(tool, "v1").model_validate(args)
+        used = task_builder.used_values(tasks)
+        for pool, values in DOC.items():
+            assert not used[pool] & values, (name, pool)
+        months = [args["month"] for t in tasks for args in t.args.values() if "month" in args]
+        assert max(months) <= LAST_FULL_MONTH, name
 
 
 def test_committed_files_share_no_values(committed):
     assert all(not v for v in shared_values(committed["pilot"], committed["final"]).values())
-
-
-@pytest.mark.parametrize("name", TASK_FILES)
-def test_committed_files_avoid_doc_values_and_partial_month(committed, name):
-    used = task_builder.used_values(committed[name])
-    for pool, values in DOC.items():
-        assert not used[pool] & values, pool
-    months = [args["month"] for t in committed[name] for args in t.args.values() if "month" in args]
-    assert max(months) <= LAST_FULL_MONTH
-
-
-@pytest.mark.parametrize("name", TASK_FILES)
-def test_committed_tasks_are_valid_v1_calls(committed, name):
-    for task in committed[name]:
-        assert task.task_id.startswith(f"{name}-{task.template}-")
-        for tool, args in task.args.items():
-            args_model(tool, "v1").model_validate(args)

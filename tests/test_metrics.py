@@ -71,27 +71,13 @@ def cell(table: pd.DataFrame, model: str, condition: str) -> pd.Series:
 # --- Wilson interval ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("successes", "n", "low", "high"),
-    [
-        (5, 10, 0.236593, 0.763407),  # symmetric around 0.5
-        (0, 10, 0.0, 0.277533),  # z^2 / (n + z^2)
-        (10, 10, 0.722467, 1.0),
-        (1, 4, 0.045587, 0.699358),
-    ],
-)
-def test_wilson_matches_hand_computed_values(successes, n, low, high):
-    assert wilson_interval(successes, n) == pytest.approx((low, high), abs=1e-6)
-
-
-def test_wilson_is_nan_for_an_empty_cell():
-    assert all(math.isnan(x) for x in wilson_interval(0, 0))
-
-
-@pytest.mark.parametrize(("successes", "n"), [(-1, 4), (5, 4), (0, -1)])
-def test_wilson_rejects_impossible_counts(successes, n):
-    with pytest.raises(ValueError):
-        wilson_interval(successes, n)
+def test_wilson_matches_hand_computed_values():
+    assert wilson_interval(5, 10) == pytest.approx((0.236593, 0.763407), abs=1e-6)
+    assert wilson_interval(0, 10) == pytest.approx((0.0, 0.277533), abs=1e-6)  # z^2/(n+z^2)
+    assert all(math.isnan(x) for x in wilson_interval(0, 0))  # empty cell: no interval
+    for successes, n in [(-1, 4), (5, 4), (0, -1)]:
+        with pytest.raises(ValueError):
+            wilson_interval(successes, n)
 
 
 # --- success rates ------------------------------------------------------------------------
@@ -105,6 +91,8 @@ def test_success_rates_per_cell():
         (0.045587, 0.699358), abs=1e-6
     )
     assert cell(table, "gpt", "baseline")["rate"] == 1.0
+    # Grouping by another column: gpt's 8 successes out of 12 scored trials.
+    assert cell_by_model(metrics.success_rates(DF, by=["model"]), "gpt")["rate"] == 8 / 12
 
 
 def test_zero_success_cell_has_rate_zero_and_a_real_interval():
@@ -120,11 +108,6 @@ def test_all_infra_cell_has_no_rate_rather_than_zero():
     assert (qwen_base["trials"], qwen_base["infra"], qwen_base["n"]) == (2, 2, 0)
     assert math.isnan(qwen_base["rate"])
     assert math.isnan(qwen_base["ci_low"])
-
-
-def test_success_rates_by_another_column():
-    table = metrics.success_rates(DF, by=["model"])
-    assert cell_by_model(table, "gpt")["rate"] == 8 / 12
 
 
 def cell_by_model(table, model):
@@ -144,16 +127,13 @@ def test_recovery_table_for_gpt():
     assert gpt["retry_rate"] == pytest.approx(2 / 3)
 
 
-def test_recovery_table_without_a_baseline_has_no_gap_closed():
+def test_recovery_table_has_no_gap_closed_without_a_baseline_or_a_drop():
     qwen = cell_by_model(metrics.recovery_table(DF), "qwen")
     assert math.isnan(qwen["baseline"])  # all INFRA
     assert math.isnan(qwen["drop"])
     assert math.isnan(qwen["gap_closed"])
     assert (qwen["stress"], qwen["recovery"], qwen["regained"]) == (0.0, 0.5, 0.5)
     assert (qwen["retried"], qwen["retry_rate"]) == (1, 1.0)
-
-
-def test_recovery_table_with_no_drop_has_no_gap_closed():
     flat = DF[DF["model"] == "gpt"].assign(success=True, failure_label=None)
     assert math.isnan(cell_by_model(metrics.recovery_table(flat), "gpt")["gap_closed"])
 
@@ -161,7 +141,7 @@ def test_recovery_table_with_no_drop_has_no_gap_closed():
 # --- cost and latency ---------------------------------------------------------------------
 
 
-def test_cost_table_for_gpt_recovery():
+def test_cost_and_latency_per_cell():
     gpt = cell(metrics.cost_table(DF), "gpt", "recovery")
     assert gpt["n"] == 4
     assert gpt["total_tokens"] == 1000
@@ -169,23 +149,17 @@ def test_cost_table_for_gpt_recovery():
     assert gpt["tokens_per_success"] == pytest.approx(1000 / 3)
     assert gpt["total_cost_usd"] == pytest.approx(0.10)
     assert gpt["cost_per_success_usd"] == pytest.approx(0.10 / 3)
+    baseline = cell(metrics.cost_table(DF), "gpt", "baseline")  # latencies 1, 2, 3, 4
+    assert baseline["latency_p50"] == 2.5
+    assert baseline["latency_p95"] == pytest.approx(3.85)  # interpolated
 
 
-def test_latency_percentiles_interpolate():
-    gpt = cell(metrics.cost_table(DF), "gpt", "baseline")  # latencies 1, 2, 3, 4
-    assert gpt["latency_p50"] == 2.5
-    assert gpt["latency_p95"] == pytest.approx(3.85)
-
-
-def test_model_without_price_has_nan_dollars_not_zero():
+def test_missing_prices_and_empty_cells_are_nan_not_zero():
     qwen = cell(metrics.cost_table(DF), "qwen", "recovery")
     assert math.isnan(qwen["total_cost_usd"])
     assert math.isnan(qwen["cost_per_success_usd"])
     assert qwen["tokens_per_success"] == 200
-
-
-def test_cost_table_excludes_infra_and_handles_an_empty_cell():
-    qwen_base = cell(metrics.cost_table(DF), "qwen", "baseline")
+    qwen_base = cell(metrics.cost_table(DF), "qwen", "baseline")  # all INFRA: nothing counted
     assert qwen_base["n"] == 0
     assert qwen_base["total_tokens"] == 0
     assert all(
@@ -206,33 +180,21 @@ def k_frame(outcomes: dict[str, list[bool]]) -> pd.DataFrame:
     return pd.DataFrame(rows).astype({"success": "boolean"})
 
 
-def test_pass_k_with_exactly_k_repeats_is_the_all_succeed_share():
+def test_pass_k_values():
     df = k_frame({"a": [True] * 3, "b": [True, True, False], "c": [False] * 3})
-    result = metrics.pass_k(df, 3).iloc[0]
+    result = metrics.pass_k(df, 3).iloc[0]  # exactly k repeats: the all-succeed share
     assert result["pass_k"] == pytest.approx(1 / 3)
     assert (result["tasks"], result["tasks_skipped"]) == (3, 0)
-
-
-def test_pass_k_unbiased_estimate_with_more_repeats():
-    # 4 repeats, 3 successes: C(3,2)/C(4,2) = 3/6
+    # 4 repeats, 3 successes: the unbiased estimate C(3,2)/C(4,2) = 3/6.
     assert metrics.pass_k(k_frame({"a": [True, True, True, False]}), 2).iloc[0]["pass_k"] == 0.5
+    pass_1 = metrics.pass_k(k_frame({"a": [True, False], "b": [True, True]}), 1)
+    assert pass_1.iloc[0]["pass_k"] == 0.75  # pass^1 is the success rate
 
 
-def test_pass_1_is_the_success_rate():
-    df = k_frame({"a": [True, False], "b": [True, True]})
-    assert metrics.pass_k(df, 1).iloc[0]["pass_k"] == 0.75
-
-
-def test_pass_k_skips_tasks_with_too_few_repeats():
+def test_pass_k_with_too_few_repeats():
     result = metrics.pass_k(k_frame({"a": [True] * 3, "b": [True]}), 3).iloc[0]
     assert (result["tasks"], result["tasks_skipped"], result["pass_k"]) == (1, 1, 1.0)
-
-
-def test_pass_k_is_nan_when_no_task_has_enough_repeats():
     assert math.isnan(metrics.pass_k(k_frame({"a": [True]}), 3).iloc[0]["pass_k"])
-
-
-def test_pass_k_rejects_k_below_one():
     with pytest.raises(ValueError):
         metrics.pass_k(k_frame({"a": [True]}), 0)
 
@@ -259,27 +221,24 @@ CALL = ("get_invoice", {"invoice_no": "559790"}, True, None)
 
 def test_trials_frame_joins_traces_scores_and_tasks():
     task = next(t for t in TASKS if t.template == "invoice_total")
+    stale = ("get_invoice", {"invoice_no": "559790"}, False, "invalid_arguments")
     traces = [
         make_trace(task.task_id, calls=[CALL], final_answer="ANSWER: 326.40", cost_usd=None),
         make_trace(task.task_id, condition="stress", stop="infra_error", infra_error="503"),
+        make_trace(
+            task.task_id, model="qwen3.5-4b", condition="stress", calls=[stale], stop="invalid_call"
+        ),
     ]
     scores = [score_trial(t, task) for t in traces]
     df = metrics.trials_frame(traces, scores, TASKS)
     assert list(df.columns) == metrics.FRAME_COLUMNS
-    assert df["template"].tolist() == ["invoice_total", "invoice_total"]
-    assert df["success"].tolist() == [True, pd.NA]
-    assert df["infra"].tolist() == [False, True]
-    assert df["tokens"].tolist() == [120, 120]
+    assert df["template"].tolist() == ["invoice_total"] * 3
+    assert df["success"].tolist() == [True, pd.NA, False]
+    assert df["infra"].tolist() == [False, True, False]
+    assert df["tokens"].tolist()[:2] == [120, 120]
     assert math.isnan(df["cost_usd"].iloc[0])
-
-
-def test_trials_frame_counts_rejected_calls():
-    task = next(t for t in TASKS if t.template == "invoice_total")
-    stale = ("get_invoice", {"invoice_no": "559790"}, False, "invalid_arguments")
-    trace = make_trace(task.task_id, condition="stress", calls=[stale], stop="invalid_call")
-    df = metrics.trials_frame([trace], [score_trial(trace, task)], TASKS)
-    assert df["rejected_calls"].tolist() == [1]
-    assert df["failure_label"].tolist() == ["INVALID_ARGS"]
+    assert df["rejected_calls"].tolist() == [0, 0, 1]
+    assert df["failure_label"].tolist()[1:] == ["INFRA", "INVALID_ARGS"]
 
 
 def test_trials_frame_rejects_mismatched_scores():

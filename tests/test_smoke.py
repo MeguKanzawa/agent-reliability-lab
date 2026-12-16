@@ -1,18 +1,13 @@
-"""Placeholder test so CI is green from the first commit. Replace as real modules land."""
+"""The package imports and carries a version: the cheapest check that the install works."""
 
 import importlib
-
-import pytest
 
 import arl
 
 SUBPACKAGES = ["data", "models", "agents", "experiments", "evaluation", "storage", "dashboard"]
 
 
-def test_version_is_set():
+def test_package_has_a_version_and_every_subpackage_imports():
     assert arl.__version__.count(".") == 2
-
-
-@pytest.mark.parametrize("name", SUBPACKAGES)
-def test_subpackages_import(name):
-    assert importlib.import_module(f"arl.{name}") is not None
+    for name in SUBPACKAGES:
+        assert importlib.import_module(f"arl.{name}") is not None, name
