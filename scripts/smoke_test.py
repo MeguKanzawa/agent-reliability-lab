@@ -28,6 +28,10 @@ SAMPLE_TASKS = PROJECT_ROOT / "tests" / "fixtures" / "tasks_sample.jsonl"
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Send the request and print the reply.
+
+    Returns 0 if a tool call came back, 2 if none did, and 1 if something failed.
+    """
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--model", required=True, help="a name from configs/models.toml")
     parser.add_argument("--version", choices=["v1", "v2"], default="v2", help="tools to show")

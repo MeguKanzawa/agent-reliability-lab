@@ -15,6 +15,8 @@ from arl.storage.schema import StopReason, ToolCallRecord
 
 @dataclass
 class Trace:
+    """What happened in one agent run: messages, tool calls, counts and why it stopped."""
+
     messages: list[Message] = field(default_factory=list)
     tool_calls: list[ToolCallRecord] = field(default_factory=list)
     retries_used: int = 0

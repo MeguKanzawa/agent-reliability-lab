@@ -147,10 +147,12 @@ def _json_default(value: Any) -> Any:
 
 
 def system_message(text: str) -> Message:
+    """A system message with `text` as its content."""
     return {"role": "system", "content": text}
 
 
 def user_message(text: str) -> Message:
+    """A user message with `text` as its content."""
     return {"role": "user", "content": text}
 
 

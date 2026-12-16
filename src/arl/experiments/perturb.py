@@ -52,6 +52,7 @@ class PerturbationEngine:
         self.recovery_retries = recovery_retries
 
     def apply(self, condition: Condition | str) -> TrialSetup:
+        """The TrialSetup for `condition`: a Condition, or its value such as "stress"."""
         condition = Condition(condition)
         shown: Version
         enforced: Version

@@ -84,6 +84,7 @@ def load_run(run_dir: str, stamp: tuple) -> tuple[pd.DataFrame, dict[str, TraceR
 
 @st.cache_resource(show_spinner="Cleaning the data (about 30 s)...")
 def clean_sales(raw_path: str) -> pd.DataFrame:
+    """The cleaned sales data, cached for all sessions so the slow cleaning runs once."""
     return clean(load_raw(raw_path))[0]
 
 
@@ -99,6 +100,7 @@ class Filters:
     templates: list[str]
 
     def apply(self, trials: pd.DataFrame) -> pd.DataFrame:
+        """The trials whose model, condition and task type are all picked."""
         keep = (
             trials["model"].isin(self.models)
             & trials["condition"].isin(self.conditions)
@@ -154,6 +156,7 @@ def conditions_table(mode: StressMode = "stale_docs") -> pd.DataFrame:
 
 
 def renames_table() -> pd.DataFrame:
+    """One row per renamed parameter: the tool, its v1 name and its v2 name."""
     return pd.DataFrame(
         [
             {"tool": tool, "v1 parameter": old, "v2 parameter": new}
@@ -200,6 +203,7 @@ def run_facts(run_dir: Path, trials: pd.DataFrame) -> pd.DataFrame:
 
 
 def outcome_text(success: Any, failure_label: Any) -> str:
+    """The failure label if there is one, else "success", "failed" or "not scored"."""
     if not pd.isna(failure_label):
         return str(failure_label)
     if pd.isna(success):
@@ -208,11 +212,13 @@ def outcome_text(success: Any, failure_label: Any) -> str:
 
 
 def trial_label(row: pd.Series) -> str:
+    """How a trial reads in the "Open a trial" picker: model, task, condition and outcome."""
     outcome = outcome_text(row["success"], row["failure_label"])
     return f"{row['model']} · {row['task_id']} · {row['condition']} · {outcome}"
 
 
 def pretty_json(text: Any) -> str:
+    """JSON indented for reading; anything that is not JSON comes back as plain text."""
     try:
         return json.dumps(json.loads(text), indent=2)
     except (TypeError, ValueError):
@@ -227,6 +233,7 @@ def _condition_order(column: pd.Series) -> pd.Series:
 
 
 def show_path(path: Path) -> str:
+    """`path` relative to the project folder if it is inside it, else as it is."""
     return (
         path.relative_to(PROJECT_ROOT).as_posix()
         if path.is_relative_to(PROJECT_ROOT)
@@ -247,6 +254,7 @@ def show_chart(figure: go.Figure, key: str, numbers: pd.DataFrame | None = None)
 
 
 def render_message(message: dict[str, Any]) -> None:
+    """One message of a trace: the system prompt in an expander, the rest as chat."""
     role, content = message["role"], message.get("content")
     if role == "system":
         with st.expander("System prompt"):
@@ -306,6 +314,8 @@ def render_trace(
 
 
 def sidebar_filters(trials: pd.DataFrame, run_label: str) -> Filters:
+    """The sidebar pickers for models, conditions and task types; everything starts picked."""
+
     def pick(label: str, column: str, values: list[str]) -> list[str]:
         return st.sidebar.multiselect(
             label, values, default=values, key=f"filter_{column}_{run_label}"
@@ -323,6 +333,7 @@ def sidebar_filters(trials: pd.DataFrame, run_label: str) -> Filters:
 
 
 def experiment_tab(run_dir: Path, trials: pd.DataFrame) -> None:
+    """The Experiment tab: the design (conditions and renames) and the facts of this run."""
     st.subheader("The experiment")
     st.markdown(
         "Each model answers questions about the UCI Online Retail data by calling 4 tools. "
@@ -343,6 +354,7 @@ def experiment_tab(run_dir: Path, trials: pd.DataFrame) -> None:
 
 
 def results_tab(trials: pd.DataFrame, filters: Filters, dark: bool) -> None:
+    """The Results tab: success and cost charts, then the trials per model and condition."""
     scored = is_scored(trials)
     if not scored.any():
         st.info(NO_SCORES)
@@ -401,6 +413,7 @@ def results_tab(trials: pd.DataFrame, filters: Filters, dark: bool) -> None:
 def failures_tab(
     trials: pd.DataFrame, filters: Filters, records: dict[str, TraceRecord], dark: bool
 ) -> None:
+    """The Failures tab: failure counts by type, then the trace explorer to open one trial."""
     labels = [label.value for label in FailureLabel]
     picked = st.multiselect("Failure types", labels, default=labels, key="failure_types")
     if is_scored(trials).any():
@@ -440,6 +453,7 @@ def failures_tab(
 
 
 def data_tab(dark: bool) -> None:
+    """The Data tab: the cleaning report and revenue by month for the countries picked."""
     st.subheader("Cleaning")
     if CLEANING_REPORT.is_file():
         st.dataframe(pd.read_csv(CLEANING_REPORT), hide_index=True)
