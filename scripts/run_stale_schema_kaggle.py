@@ -132,14 +132,17 @@ def llama_weights() -> Path:
 
 
 def record_weights(folder: Path) -> None:
-    """Write the SHA-256 of each file in the weights folder to weights_sha256.txt."""
+    """Write each weights file's SHA-256, git blob SHA-1 and size to weights_sha256.txt. Hugging
+    Face hides the SHA-256 of gated weights but shows sizes and the git hashes of small files."""
     lines = [str(folder)]
     for path in sorted(p for p in folder.iterdir() if p.is_file()):
-        digest = hashlib.sha256()
+        size = path.stat().st_size
+        sha256, git = hashlib.sha256(), hashlib.sha1(f"blob {size}\0".encode())
         with path.open("rb") as f:
             for chunk in iter(lambda: f.read(1 << 20), b""):
-                digest.update(chunk)
-        lines.append(f"{digest.hexdigest()}  {path.name}")
+                sha256.update(chunk)
+                git.update(chunk)
+        lines.append(f"{sha256.hexdigest()}  {git.hexdigest()}  {size}  {path.name}")
     (OUT / "weights_sha256.txt").write_text("\n".join(lines) + "\n")
     print("\n".join(lines), flush=True)
 
