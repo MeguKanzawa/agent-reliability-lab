@@ -111,6 +111,17 @@ def test_conditions_table_comes_from_the_perturbation_engine():
     assert stale_schema.loc["STRESS", "tool schemas shown"] == "v1"
 
 
+def test_the_stress_mode_comes_from_the_run_metadata(tmp_path):
+    trials = sample_trials()
+    assert views.run_stress_mode(tmp_path, trials) == "stale_docs"  # no metadata: the default
+    repository = ResultsRepository(tmp_path)
+    repository.write_meta("llama3.2-3b", {"config": {"stress_mode": "stale_docs"}})
+    assert views.run_stress_mode(tmp_path, trials) == "stale_docs"
+    repository.write_meta("qwen3.5-4b", {"config": {"stress_mode": "stale_schema"}})
+    assert views.run_stress_mode(tmp_path, trials) == "stale_schema"
+    assert views.run_stress_mode(tmp_path, pd.DataFrame()) == "stale_docs"  # an empty run
+
+
 def test_outcome_table_counts_the_sample_run():
     table = views.outcome_table(sample_trials())
     assert len(table) == 6
@@ -185,6 +196,22 @@ def test_an_unscored_run_and_filters_that_keep_nothing(app, tmp_path):
     assert app.sidebar.caption[0].value == "0 of 1 trials"
     assert "No trials match the filters." in [info.value for info in app.tabs[2].info]
     assert "No trials match the filters." in [info.value for info in app.tabs[1].info]
+
+
+def test_the_experiment_tab_shows_the_run_stress_mode(app, tmp_path):
+    final = tmp_path / "results" / "final"
+    shutil.copytree(views.SAMPLE_RUN, final)
+    ResultsRepository(final).write_meta("qwen3.5-4b", {"config": {"stress_mode": "stale_schema"}})
+    app.run()
+    assert not app.exception
+    table = app.tabs[0].dataframe[0].value.set_index("condition")
+    assert list(table["tool schemas shown"]) == ["v1", "v1", "v1"]
+    assert list(table["arguments accepted"]) == ["v1", "v2", "v2"]
+    assert app.tabs[0].info[0].value == views.STALE_SCHEMA_NOTE
+    app.sidebar.selectbox(key="run").set_value(views.SAMPLE_LABEL).run()  # the default mode
+    table = app.tabs[0].dataframe[0].value.set_index("condition")
+    assert list(table["tool schemas shown"]) == ["v1", "v2", "v2"]
+    assert not app.tabs[0].info
 
 
 def test_the_app_draws_the_four_charts_with_their_numbers(app):

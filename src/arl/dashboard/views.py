@@ -34,6 +34,11 @@ SAMPLE_LABEL = "sample run (scripted, not results)"
 CLEANING_REPORT = RESULTS_DIR / "final" / "cleaning_report.csv"
 REVENUE_TABLE = RESULTS_DIR / "final" / "revenue_by_month.csv"
 NO_SCORES = "This run has no scores yet. Score it with scripts/score_run.py."
+STALE_SCHEMA_NOTE = (
+    "In this run, STRESS and RECOVERY show the v1 tool schemas but accept only v2, like a "
+    "client built for an old version of an API. A call that follows the shown schema is "
+    "rejected. In RECOVERY, the error lists the v2 parameters and the model gets one retry."
+)
 CONDITION_ORDER = [c.value for c in Condition]
 EXPLORER_COLUMNS = [
     "model",
@@ -153,6 +158,16 @@ def conditions_table(mode: StressMode = "stale_docs") -> pd.DataFrame:
             }
         )
     return pd.DataFrame(rows)
+
+
+def run_stress_mode(run_dir: Path, trials: pd.DataFrame) -> StressMode:
+    """The stress mode a run used, from its metadata. A run saved without the setting used
+    the default, "stale_docs"."""
+    repository = ResultsRepository(run_dir)
+    for model in sorted(set(trials.get("model", []))):
+        if repository.read_meta(str(model)).get("config", {}).get("stress_mode") == "stale_schema":
+            return "stale_schema"
+    return "stale_docs"
 
 
 def renames_table() -> pd.DataFrame:
@@ -340,7 +355,10 @@ def experiment_tab(run_dir: Path, trials: pd.DataFrame) -> None:
         "From interface v1 to v2, one parameter of each tool is renamed; its meaning stays "
         "the same. Each task runs under 3 conditions:"
     )
-    st.dataframe(conditions_table(), hide_index=True)
+    mode = run_stress_mode(run_dir, trials)
+    st.dataframe(conditions_table(mode), hide_index=True)
+    if mode == "stale_schema":
+        st.info(STALE_SCHEMA_NOTE)
     st.dataframe(renames_table(), hide_index=True)
 
     st.subheader("This run")
