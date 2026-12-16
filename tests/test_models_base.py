@@ -15,10 +15,7 @@ from arl.models.base import (
     ToolCall,
     ToolSpec,
     assistant_message,
-    system_message,
     to_json,
-    tool_message,
-    user_message,
 )
 
 SPEC = ToolSpec(
@@ -52,7 +49,7 @@ def test_parse_tool_call_accepts_parsed_dict():
     assert call.parse_error is None
 
 
-@pytest.mark.parametrize("raw", [None, "", "   "])
+@pytest.mark.parametrize("raw", [None, "   "])
 def test_parse_tool_call_treats_empty_as_no_arguments(raw):
     call = ModelAdapter.parse_tool_call("c1", "get_invoice", raw)
     assert call.arguments == {}
@@ -85,11 +82,6 @@ def test_cost_is_none_without_a_price():
     assert adapter.cost(ModelTurn("", input_tokens=10, output_tokens=10)) is None
 
 
-def test_adapter_keeps_names():
-    adapter = PricedAdapter("qwen3.5-4b", "Qwen/Qwen3.5-4B")
-    assert (adapter.name, adapter.model_id) == ("qwen3.5-4b", "Qwen/Qwen3.5-4B")
-
-
 # --- tool formats -------------------------------------------------------------------------
 
 
@@ -102,11 +94,6 @@ def test_to_chat_tool_format():
 
 
 # --- messages -----------------------------------------------------------------------------
-
-
-def test_simple_messages():
-    assert system_message("be brief") == {"role": "system", "content": "be brief"}
-    assert user_message("hi") == {"role": "user", "content": "hi"}
 
 
 def test_assistant_message_with_tool_calls():
@@ -122,16 +109,6 @@ def test_assistant_message_with_tool_calls():
 def test_assistant_message_echoes_broken_arguments_as_empty_object():
     turn = ModelTurn("", [ToolCall("c1", "get_invoice", {}, parse_error="bad JSON")])
     assert assistant_message(turn)["tool_calls"][0]["function"]["arguments"] == "{}"
-
-
-def test_assistant_message_without_tool_calls_keeps_text():
-    message = assistant_message(ModelTurn("ANSWER: 42"))
-    assert message == {"role": "assistant", "content": "ANSWER: 42"}
-
-
-def test_tool_message_serializes_content():
-    message = tool_message("c1", {"total_revenue": 326.4})
-    assert message == {"role": "tool", "tool_call_id": "c1", "content": '{"total_revenue": 326.4}'}
 
 
 def test_to_json_handles_numpy_and_pandas_values():

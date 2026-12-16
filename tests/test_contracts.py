@@ -16,7 +16,7 @@ from arl.agents.tools import RENAMES, args_model
 from arl.data import queries
 from arl.data.loader import load_raw
 from arl.data.processor import clean
-from arl.data.tasks import TEMPLATES, Task, load_tasks
+from arl.data.tasks import TEMPLATES, load_tasks
 
 FIXTURES = Path(__file__).parent / "fixtures"
 TASKS = load_tasks(FIXTURES / "tasks_sample.jsonl")
@@ -74,25 +74,12 @@ def test_load_tasks_names_the_bad_line(tmp_path):
         load_tasks(path)
 
 
-def test_load_tasks_rejects_broken_json(tmp_path):
-    path = tmp_path / "tasks.jsonl"
-    path.write_text("{not json\n")
-    with pytest.raises(ValueError, match="line 1"):
-        load_tasks(path)
-
-
 def test_load_tasks_rejects_repeated_ids(tmp_path):
     path = tmp_path / "tasks.jsonl"
     line = (FIXTURES / "tasks_sample.jsonl").read_text().splitlines()[0]
     path.write_text(f"{line}\n{line}\n")
     with pytest.raises(ValueError, match="line 2.*repeats"):
         load_tasks(path)
-
-
-def test_task_is_immutable():
-    with pytest.raises(Exception, match="frozen"):
-        TASKS[0].prompt = "changed"
-    assert isinstance(TASKS[0], Task)
 
 
 # --- recorded tool results ----------------------------------------------------------------

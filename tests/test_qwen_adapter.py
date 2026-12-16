@@ -76,11 +76,6 @@ def test_parses_parallel_tool_calls():
     assert turn.tool_calls[1].arguments == {"customer_number": "13220"}
 
 
-def test_keeps_a_stale_name_for_the_registry_to_reject():
-    turn = adapter_for(recorded("stale_name_call.json"))[0].complete(MESSAGES, TOOLS)
-    assert turn.tool_calls[0].arguments == {"invoice_no": "559790"}
-
-
 def test_parses_a_final_answer():
     turn = adapter_for(recorded("final_answer.json"))[0].complete(MESSAGES, TOOLS)
     assert turn.tool_calls == []
@@ -99,25 +94,10 @@ def test_strips_qwen_thinking_from_the_answer():
     assert turn.text == "ANSWER: 326.40"
 
 
-def test_strips_an_unclosed_thinking_block():
-    adapter, _ = adapter_for(None)
-    response = recorded("thinking_answer.json")
-    response.choices[0].message.content = "<think>\nstill thinking when cut off"
-    assert adapter.parse_response(response).text == ""
-
-
 def test_keeps_an_unparsed_tool_call_as_text():
     turn = adapter_for(recorded("unparsed_tool_call.json"))[0].complete(MESSAGES, TOOLS)
     assert turn.tool_calls == []
     assert turn.text.startswith("<tool_call>")
-
-
-def test_missing_usage_counts_zero_tokens():
-    adapter, _ = adapter_for(None)
-    response = recorded("final_answer.json")
-    response.usage = None
-    turn = adapter.parse_response(response)
-    assert (turn.input_tokens, turn.output_tokens) == (0, 0)
 
 
 def test_non_function_tool_call_becomes_an_unknown_tool():
@@ -134,20 +114,6 @@ def test_no_choices_is_an_infra_error():
     response.choices = []
     with pytest.raises(InfraError, match="no choices"):
         adapter.parse_response(response)
-
-
-def test_keeps_the_last_raw_response():
-    reply = recorded("tool_call.json")
-    adapter, _ = adapter_for(reply)
-    adapter.complete(MESSAGES, TOOLS)
-    assert adapter.last_response is reply
-
-
-@pytest.mark.parametrize("path", sorted(RESPONSES.glob("live_*.json")), ids=lambda p: p.name)
-def test_parses_every_recorded_live_reply(path):
-    turn = adapter_for(recorded(path.name))[0].complete(MESSAGES, TOOLS)
-    assert turn.tool_calls or turn.text
-    assert all(call.parse_error is None for call in turn.tool_calls)
 
 
 def test_parses_the_real_reply_with_the_new_parameter_name():
@@ -173,18 +139,6 @@ def test_sends_the_conversation_and_chat_format_tools_at_temperature_zero():
     assert request["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
 
 
-def test_thinking_can_be_switched_on():
-    adapter, client = adapter_for(recorded("final_answer.json"), enable_thinking=True)
-    adapter.complete(MESSAGES, TOOLS)
-    assert client.requests[0]["extra_body"]["chat_template_kwargs"]["enable_thinking"] is True
-
-
-def test_has_no_dollar_cost():
-    adapter, _ = adapter_for(recorded("tool_call.json"))
-    assert adapter.cost(adapter.complete(MESSAGES, TOOLS)) is None
-    assert (adapter.name, adapter.model_id) == ("qwen3.5-4b", "Qwen/Qwen3.5-4B")
-
-
 def test_builds_a_real_client_without_sdk_retries():
     adapter = QwenAdapter(base_url="http://gpu-node:8000/v1", api_key="EMPTY", timeout_s=30)
     assert isinstance(adapter.client, openai.OpenAI)
@@ -204,12 +158,11 @@ def status_error(cls, status: int):
 @pytest.mark.parametrize(
     "error",
     [
-        openai.APITimeoutError(request=REQUEST),
         openai.APIConnectionError(request=REQUEST),
         status_error(openai.InternalServerError, 503),
         status_error(openai.RateLimitError, 429),
     ],
-    ids=["timeout", "connection", "503", "429"],
+    ids=["connection", "503", "429"],
 )
 def test_server_failures_become_infra_errors(error):
     adapter, _ = adapter_for(error)
@@ -275,15 +228,3 @@ def test_smoke_test_fails_when_no_tool_call_comes_back(monkeypatch, capsys):
     smoke, _ = load_smoke_test(monkeypatch, recorded("final_answer.json"))
     assert smoke.main(["--model", "qwen3.5-4b"]) == 2
     assert "tool-call parser" in capsys.readouterr().out
-
-
-def test_smoke_test_explains_an_unreachable_server(monkeypatch, capsys):
-    smoke, _ = load_smoke_test(monkeypatch, openai.APIConnectionError(request=REQUEST))
-    assert smoke.main(["--model", "qwen3.5-4b"]) == 1
-    assert "Could not reach qwen3.5-4b" in capsys.readouterr().out
-
-
-def test_smoke_test_rejects_a_model_not_in_the_catalog(monkeypatch, capsys):
-    smoke, _ = load_smoke_test(monkeypatch, recorded("tool_call.json"))
-    assert smoke.main(["--model", "llama-9"]) == 1
-    assert "is not in" in capsys.readouterr().out

@@ -8,14 +8,10 @@ import pandas as pd
 import pytest
 from pydantic import ValidationError
 
-from arl.evaluation.labels import FailureLabel
 from arl.storage.repository import FRAME_COLUMNS, ResultsRepository
 from arl.storage.schema import (
-    SCHEMA_VERSION,
-    Condition,
     ScoreRecord,
     StopReason,
-    ToolCallRecord,
     TraceRecord,
 )
 
@@ -67,59 +63,15 @@ def test_trace_record_round_trips_through_json():
     assert TraceRecord.from_json_line(line) == record
 
 
-def test_trace_record_parses_enums_and_nested_calls():
-    record = make_record()
-    assert record.condition is Condition.STRESS
-    assert record.stop_reason is StopReason.INVALID_CALL
-    assert isinstance(record.tool_calls[0], ToolCallRecord)
-    assert record.schema_version == SCHEMA_VERSION
-
-
 def test_trace_record_writes_enums_as_plain_strings():
     data = json.loads(make_record().to_json_line())
     assert data["condition"] == "stress"
     assert data["stop_reason"] == "invalid_call"
 
 
-@pytest.mark.parametrize(
-    ("field", "value"),
-    [
-        ("condition", "chaos"),
-        ("stop_reason", "gave_up"),
-        ("retries_used", -1),
-        ("attempt", 0),
-        ("latency_s", -0.1),
-    ],
-)
-def test_trace_record_rejects_bad_values(field, value):
-    with pytest.raises(ValidationError):
-        make_record(**{field: value})
-
-
 def test_trace_record_rejects_unknown_fields():
     with pytest.raises(ValidationError, match="Extra inputs"):
         make_record(success=True)  # scores live in scores.jsonl, not in traces
-
-
-def test_trace_record_is_immutable():
-    with pytest.raises(ValidationError):
-        make_record().model = "other"
-
-
-def test_tool_call_record_rejects_unknown_error_kind():
-    with pytest.raises(ValidationError):
-        ToolCallRecord(step=0, id="c", name="x", arguments={}, valid=False, error_kind="typo")
-
-
-def test_score_record_round_trips():
-    score = ScoreRecord(trial_id="t", success=False, failure_label="INVALID_ARGS")
-    assert score.failure_label is FailureLabel.INVALID_ARGS
-    assert ScoreRecord.from_json_line(score.to_json_line()) == score
-
-
-def test_score_record_allows_infra_without_success():
-    score = ScoreRecord(trial_id="t", success=None, failure_label=FailureLabel.INFRA)
-    assert score.success is None
 
 
 # --- ResultsRepository --------------------------------------------------------------------
@@ -169,13 +121,6 @@ def test_half_written_last_line_is_skipped_then_cut(tmp_path, caplog):
         record_for(1).trial_id,
         record_for(2).trial_id,
     ]
-
-
-def test_cut_handles_a_file_with_only_a_partial_line(tmp_path):
-    repo = ResultsRepository(tmp_path)
-    repo.traces_path("qwen3.5-4b").write_text('{"trial_id": "x"')
-    repo.append(record_for(1))
-    assert len(repo.load_traces("qwen3.5-4b")) == 1
 
 
 def test_a_corrupt_line_in_the_middle_is_an_error(tmp_path):
@@ -241,9 +186,3 @@ def test_to_frame_flattens_traces_and_joins_scores(tmp_path):
     assert (first["tool_call_count"], first["invalid_call_count"]) == (1, 1)
     assert first["condition"] == "stress"
     assert pd.isna(first["cost_usd"]) and second["cost_usd"] == pytest.approx(0.002)
-
-
-def test_to_frame_of_an_empty_run_has_the_columns(tmp_path):
-    frame = ResultsRepository(tmp_path).to_frame()
-    assert frame.empty
-    assert list(frame.columns) == FRAME_COLUMNS

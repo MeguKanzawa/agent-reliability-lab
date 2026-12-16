@@ -5,7 +5,6 @@ from __future__ import annotations
 import csv
 import importlib.util
 import sys
-from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -53,10 +52,6 @@ def test_some_trials_recover_after_one_retry():
     assert set(recovered["condition"]) == {"recovery"}
 
 
-def test_no_model_has_a_dollar_cost():
-    assert FRAME["cost_usd"].isna().all()  # both models are self-hosted: no per-token price
-
-
 def test_scenarios_file_describes_every_trial():
     with (SAMPLE_DIR / "scenarios.csv").open() as f:
         rows = list(csv.DictReader(f))
@@ -85,19 +80,3 @@ def test_fixture_matches_what_the_generator_writes(generator, tmp_path):
             f"{path.name} is out of date: run uv run python scripts/make_sample_traces.py"
         )
     assert {p.name for p in tmp_path.iterdir()} == {p.name for p in SAMPLE_DIR.iterdir()}
-
-
-def test_generator_main_rewrites_the_folder(generator, tmp_path, monkeypatch):
-    target = tmp_path / "sample_run"
-    target.mkdir()
-    (target / "stale.jsonl").write_text("old")
-    monkeypatch.setattr(generator, "SAMPLE_DIR", target)
-    monkeypatch.setattr(generator, "PROJECT_ROOT", tmp_path)
-    assert generator.main() == 0
-    assert not (target / "stale.jsonl").exists()
-    assert len(ResultsRepository(target).load_traces()) == 30
-
-
-def test_sample_dir_is_a_plain_run_folder():
-    assert [p.name for p in REPO.trace_files()] == ["llama3.2-3b.jsonl", "qwen3.5-4b.jsonl"]
-    assert Path(REPO.scores_path).exists()

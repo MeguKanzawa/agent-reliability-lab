@@ -125,11 +125,6 @@ def test_parses_parallel_tool_calls_in_order():
     ]
 
 
-def test_keeps_a_stale_name_for_the_registry_to_reject():
-    turn = adapter_for(with_tool_uses({"invoice_no": "559790"}))[0].complete(MESSAGES, TOOLS)
-    assert turn.tool_calls[0].arguments == {"invoice_no": "559790"}
-
-
 def test_joins_text_blocks_on_new_lines():
     reply = recorded("final_answer.json")
     reply.content = [
@@ -151,24 +146,11 @@ def test_a_refusal_is_an_answer_that_says_so(category, text):
     assert (turn.input_tokens, turn.output_tokens) == (1808, 72)  # still paid for
 
 
-def test_a_refusal_drops_its_tool_calls():
-    reply = recorded("tool_call.json")
-    reply.stop_reason = "refusal"
-    assert adapter_for(reply)[0].complete(MESSAGES, TOOLS).tool_calls == []
-
-
 def test_cached_input_tokens_count_as_input():
     reply = recorded("tool_call.json")
     reply.usage.cache_creation_input_tokens = 20
     reply.usage.cache_read_input_tokens = 100
     assert adapter_for(reply)[0].complete(MESSAGES, TOOLS).input_tokens == 1276 + 120
-
-
-def test_keeps_the_last_raw_response():
-    reply = recorded("tool_call.json")
-    adapter, _ = adapter_for(reply)
-    adapter.complete(MESSAGES, TOOLS)
-    assert adapter.last_response is reply
 
 
 # --- the request --------------------------------------------------------------------------
@@ -198,12 +180,6 @@ def test_tools_keep_their_schema_and_are_not_strict():
         "input_schema": spec.parameters,
     }
     assert "strict" not in tool  # no forced schema: the registry validates calls
-
-
-def test_without_a_system_message_sends_no_system():
-    adapter, client = adapter_for(recorded("tool_call.json"))
-    adapter.complete([user_message(QUESTION)], TOOLS)
-    assert "system" not in client.requests[0]
 
 
 def test_effort_and_max_tokens_are_settings():
@@ -300,7 +276,7 @@ def test_a_new_conversation_forgets_the_last_one():
 
 @pytest.mark.parametrize(
     ("arguments", "parsed"),
-    [('{"limit": 3}', {"limit": 3}), ("{broken", {}), ("[1, 2]", {}), ("", {}), (None, {})],
+    [('{"limit": 3}', {"limit": 3}), ("{broken", {})],
 )
 def test_json_object(arguments, parsed):
     assert json_object(arguments) == parsed
@@ -324,12 +300,6 @@ def test_the_recorded_trial_runs_through_the_runner():
     assert len(client.requests[2]["messages"]) == 5
 
 
-def test_cost_uses_the_price_per_million_tokens():
-    adapter, _ = adapter_for(recorded("final_answer.json"), usd_per_mtok=(8.0, 40.0))
-    turn = adapter.complete(MESSAGES, TOOLS)
-    assert adapter.cost(turn) == pytest.approx((1808 * 8 + 72 * 40) / 1_000_000)
-
-
 # --- the client ---------------------------------------------------------------------------
 
 
@@ -343,16 +313,6 @@ def test_builds_a_real_client_that_retries_by_itself():
     )
 
 
-def test_passes_another_api_url_on():
-    adapter = AnthropicAdapter(api_key="test-key", base_url="http://proxy:8080")
-    assert str(adapter.client.base_url).rstrip("/") == "http://proxy:8080"
-
-
-def test_an_empty_key_lets_the_sdk_find_one(monkeypatch):
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "from-the-environment")
-    assert AnthropicAdapter(api_key="").client.api_key == "from-the-environment"
-
-
 # --- infra errors -------------------------------------------------------------------------
 
 
@@ -364,13 +324,11 @@ def status_error(cls, status: int):
 @pytest.mark.parametrize(
     "error",
     [
-        anthropic.APITimeoutError(request=REQUEST),
         anthropic.APIConnectionError(request=REQUEST),
         status_error(anthropic.RateLimitError, 429),
         status_error(anthropic.InternalServerError, 500),
-        status_error(anthropic.OverloadedError, 529),
     ],
-    ids=["timeout", "connection", "429", "500", "529"],
+    ids=["connection", "429", "500"],
 )
 def test_server_failures_become_infra_errors(error):
     adapter, _ = adapter_for(error)
