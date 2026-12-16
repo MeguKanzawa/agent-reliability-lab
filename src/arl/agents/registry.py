@@ -75,7 +75,7 @@ class ToolRegistry:
         handlers: The function behind each tool, called with v1 argument names.
         shown: The interface version whose schemas the model is given (`specs`).
         enforced: The version calls are validated against. Defaults to `shown`; it differs
-            only in the "stale schema" design (option B of fix 2).
+            only in the "stale schema" mode of arl.experiments.perturb.
     """
 
     def __init__(
