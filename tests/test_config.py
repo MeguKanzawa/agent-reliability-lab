@@ -110,6 +110,17 @@ def test_model_catalog_loads():
         {"enable_thinking": False},
     )
     assert (llama.adapter, llama.usd_per_mtok, llama.options) == ("llama", None, {})
+    fable = catalog["fable-5.2"]
+    assert (fable.adapter, fable.model_id, fable.api_key_env, fable.base_url_env) == (
+        "anthropic",
+        "claude-fable-5-2",
+        "ANTHROPIC_API_KEY",
+        None,
+    )
+    assert (fable.usd_per_mtok, fable.options) == (
+        (8.0, 40.0),
+        {"effort": "low", "max_tokens": 16000},
+    )
 
 
 def test_bad_catalog_entry_is_an_error(tmp_path):

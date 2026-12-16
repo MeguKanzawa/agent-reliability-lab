@@ -20,3 +20,14 @@ base_url_env = "LLAMA_BASE_URL"
 api_key_env = "LLAMA_API_KEY"
 timeout_s = 120
 # No usd_per_mtok: self-hosted (scripts/serve_llama.sh), so cost_usd is null, as for Qwen.
+
+["fable-5.2"]
+adapter = "anthropic"            # src/arl/models/anthropic_adapter.py (Person B)
+model_id = "claude-fable-5-2"    # hosted by Anthropic: no GPU needed
+api_key_env = "ANTHROPIC_API_KEY"
+timeout_s = 300
+usd_per_mtok = [8.0, 40.0]       # list price per million input and output tokens
+
+["fable-5.2".options]
+effort = "low"                   # it always thinks; "low" thinks least, closest to the others
+max_tokens = 16000               # thinking counts toward this limit
